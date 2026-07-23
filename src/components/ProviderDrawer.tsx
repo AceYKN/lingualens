@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { ProviderConfig } from '../types/config'
 import type { TestResult } from '../types/analysis'
 import type { ConnectionMode, PublicQuota, PublicServiceConfig } from '../public-service/types'
+import { useDialogAccessibility } from './useDialogAccessibility'
 
 interface Props {
   open: boolean
@@ -32,18 +33,19 @@ export function ProviderDrawer(props: Props) {
     else if (value === 'openai') props.onConfigChange({ ...config, baseUrl: 'https://api.openai.com/v1', path: '/chat/completions', model: 'gpt-4.1-mini' })
     else props.onConfigChange({ ...config, baseUrl: '', path: '/chat/completions', model: '' })
   }
+  const dialogRef = useDialogAccessibility(open, props.onClose)
   if (!open) return null
 
   return <div className="drawer-layer" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && props.onClose()}>
-    <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="provider-title">
+    <aside ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-labelledby="provider-title" tabIndex={-1}>
       <div className="drawer-header">
         <div><span className="eyebrow">CONNECTION MODE</span><h2 id="provider-title">模型连接</h2></div>
-        <button className="icon-button" onClick={props.onClose} aria-label="关闭模型设置"><X size={20} /></button>
+        <button className="icon-button" data-dialog-initial-focus onClick={props.onClose} aria-label="关闭模型设置"><X size={20} /></button>
       </div>
 
       <div className="connection-tabs" role="tablist" aria-label="连接方式">
-        <button className={mode === 'public' ? 'active' : ''} onClick={() => props.onModeChange('public')}><Cloud size={18} /><span><strong>免费公共服务</strong><small>无需 API Key</small></span></button>
-        <button className={mode === 'byok' ? 'active' : ''} onClick={() => props.onModeChange('byok')}><KeyRound size={18} /><span><strong>自备 Key</strong><small>浏览器直接连接</small></span></button>
+        <button role="tab" aria-selected={mode === 'public'} className={mode === 'public' ? 'active' : ''} onClick={() => props.onModeChange('public')}><Cloud size={18} /><span><strong>免费公共服务</strong><small>无需 API Key</small></span></button>
+        <button role="tab" aria-selected={mode === 'byok'} className={mode === 'byok' ? 'active' : ''} onClick={() => props.onModeChange('byok')}><KeyRound size={18} /><span><strong>自备 Key</strong><small>浏览器直接连接</small></span></button>
       </div>
 
       {mode === 'public' ? <>

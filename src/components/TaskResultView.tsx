@@ -1,6 +1,7 @@
 import { ArrowDown, Check, CircleAlert, CircleCheck, Copy, GitCompare } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ComparisonResult, CorrectionResult, CorrectionCategory, TokenUsage } from '../types/analysis'
+import { buildTextDiff, type DiffPart } from '../utils/text-diff'
 
 const categoryLabels: Record<CorrectionCategory, string> = {
   grammar: '语法', 'word-choice': '用词', spelling: '拼写', register: '语域',
@@ -12,12 +13,14 @@ function CopyButton({ value }: { value: string }) {
   return <button className="secondary-button small" onClick={copy}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? '已复制' : '复制'}</button>
 }
 
-function DiffLine({ kind, text }: { kind: 'removed' | 'added'; text: string }) {
-  return <div className={`diff-line ${kind}`}><span aria-hidden="true">{kind === 'removed' ? '−' : '+'}</span><code>{text}</code></div>
+function DiffLine({ kind, text, parts }: { kind: 'removed' | 'added'; text: string; parts: DiffPart[] }) {
+  const visibleKinds = kind === 'removed' ? new Set(['equal', 'removed']) : new Set(['equal', 'added'])
+  return <div className={`diff-line ${kind}`} aria-label={`${kind === 'removed' ? '原句' : '修改后'}：${text}`}><span aria-hidden="true">{kind === 'removed' ? '−' : '+'}</span><code aria-hidden="true">{parts.filter((part) => visibleKinds.has(part.kind)).map((part, index) => <span className={part.kind === kind ? 'diff-change' : undefined} key={`${part.kind}-${index}`}>{part.text}</span>)}</code></div>
 }
 
 export function CorrectionResultView({ result, usage }: { result: CorrectionResult; usage?: TokenUsage }) {
   const changed = result.corrected.trim() !== result.original.trim()
+  const diffParts = useMemo(() => buildTextDiff(result.original, result.corrected), [result.original, result.corrected])
   return <section className="task-results" aria-live="polite">
     <div className={`correction-summary ${result.isCorrect ? 'correct' : ''}`}>
       <div className="summary-top"><span className="language-pill">检查纠错</span>{usage && <span className="usage-pill">实际 · {usage.totalTokens.toLocaleString()} tokens</span>}</div>
@@ -27,9 +30,9 @@ export function CorrectionResultView({ result, usage }: { result: CorrectionResu
 
     <div className="task-toolbar"><div><h3>修改对照</h3><p>用代码 Diff 的方式看清原句和修改版。</p></div><CopyButton value={result.corrected} /></div>
     <div className="diff-board">
-      <DiffLine kind="removed" text={result.original} />
+      <DiffLine kind="removed" text={result.original} parts={diffParts} />
       {changed && <div className="diff-arrow"><ArrowDown size={18} />修改为</div>}
-      <DiffLine kind="added" text={result.corrected} />
+      <DiffLine kind="added" text={result.corrected} parts={diffParts} />
     </div>
     {result.naturalVersion && result.naturalVersion.trim() !== result.corrected.trim() && <div className="natural-version"><span>更自然的说法</span><p>{result.naturalVersion}</p><CopyButton value={result.naturalVersion} /></div>}
 

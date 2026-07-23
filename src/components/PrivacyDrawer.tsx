@@ -1,5 +1,6 @@
 import { Cloud, Database, KeyRound, LockKeyhole, ShieldCheck, X } from 'lucide-react'
 import type { ConnectionMode } from '../public-service/types'
+import { useDialogAccessibility } from './useDialogAccessibility'
 
 interface Props {
   open: boolean
@@ -8,13 +9,14 @@ interface Props {
 }
 
 export function PrivacyDrawer({ open, mode, onClose }: Props) {
+  const dialogRef = useDialogAccessibility(open, onClose)
   if (!open) return null
   const publicMode = mode === 'public'
   return <div className="drawer-layer" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <aside className="drawer privacy-drawer" role="dialog" aria-modal="true" aria-labelledby="privacy-title">
+    <aside ref={dialogRef} className="drawer privacy-drawer" role="dialog" aria-modal="true" aria-labelledby="privacy-title" tabIndex={-1}>
       <div className="drawer-header">
         <div><span className="eyebrow">PRIVACY &amp; SECURITY</span><h2 id="privacy-title">隐私与安全说明</h2></div>
-        <button className="icon-button" onClick={onClose} aria-label="关闭隐私与安全说明"><X size={20} /></button>
+        <button className="icon-button" data-dialog-initial-focus onClick={onClose} aria-label="关闭隐私与安全说明"><X size={20} /></button>
       </div>
 
       <div className="privacy-hero"><ShieldCheck size={24} /><div><strong>{publicMode ? '公共免费模式' : '自备 Key 模式'}</strong><p>{publicMode ? '句子经受保护的 Cloudflare Function 转发，站点不保存正文或分析历史。' : '浏览器直接连接你配置的模型服务，项目方不接收文本或 API Key。'}</p></div></div>

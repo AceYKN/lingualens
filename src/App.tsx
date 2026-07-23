@@ -28,6 +28,17 @@ const samples = [
   { label: '西语', text: 'Aunque hubiera tenido más tiempo, no habría cambiado de opinión.' },
 ]
 
+const correctionSamples = [
+  { label: '英语纠错', text: 'I very like it.' },
+  { label: '日语纠错', text: '私は昨日学校に行きます。' },
+]
+
+const comparisonSamples = [
+  { label: '英语语气', text: 'Could you open the window?', comparisonText: 'Open the window, please.' },
+  { label: '日语礼貌度', text: 'ちょっと待って。', comparisonText: '少々お待ちください。' },
+  { label: '中文语感', text: '我差点迟到了。', comparisonText: '我几乎迟到了。' },
+]
+
 function validProvider(config: ProviderConfig, apiKey: string) {
   if (!apiKey.trim()) return '请先在模型设置中输入 API Key。'
   if (!config.model.trim()) return '请填写模型名称。'
@@ -65,11 +76,15 @@ function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const importRef = useRef<HTMLInputElement>(null)
+  const mobileMenuRef = useRef<HTMLDivElement>(null)
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
   const requestController = useRef<AbortController | null>(null)
   const analysis = appConfig.analysis
   const provider = appConfig.provider
   const detectedLanguage = useMemo(() => detectLanguageLocally(text), [text])
+  const detectedComparisonLanguage = useMemo(() => detectLanguageLocally(comparisonText), [comparisonText])
   const direction = isRtlLanguage(analysis.sourceLanguage === 'auto' ? detectedLanguage : analysis.sourceLanguage) ? 'rtl' : 'ltr'
+  const comparisonDirection = isRtlLanguage(analysis.sourceLanguage === 'auto' ? detectedComparisonLanguage : analysis.sourceLanguage) ? 'rtl' : 'ltr'
   const publicMode = connectionMode === 'public'
   const inputLimit = publicMode ? (publicConfig?.inputLimit ?? PUBLIC_INPUT_LIMIT) : analysis.maxInputLength
   const outputLimit = publicMode ? (publicConfig?.maxOutputTokens ?? 16000) : provider.maxTokens
@@ -110,6 +125,25 @@ function App() {
     const timer = window.setInterval(() => setElapsedSeconds(Math.floor((performance.now() - startedAt) / 1000)), 250)
     return () => window.clearInterval(timer)
   }, [loading])
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setMobileMenuOpen(false)
+      window.requestAnimationFrame(() => mobileMenuButtonRef.current?.focus())
+    }
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (mobileMenuRef.current?.contains(event.target as Node)) return
+      setMobileMenuOpen(false)
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+    }
+  }, [mobileMenuOpen])
 
   const updateProvider = (next: ProviderConfig) => setAppConfig((current) => ({ ...current, provider: next }))
   const updateAnalysis = (next: AnalysisConfig) => setAppConfig((current) => ({ ...current, analysis: next }))
@@ -152,7 +186,11 @@ function App() {
         const response = await openAICompatibleProvider.analyze({ text: trimmed, prompt: buildPrompt(trimmed, effectiveAnalysis, taskMode), mode: taskMode, comparisonText: trimmedComparison || undefined }, provider, apiKey, controller.signal)
         setResult(response.result); setResultModules(taskMode === 'analyze' ? { ...effectiveAnalysis.modules } : null); setLastUsage(response.usage)
       }
-    } catch (caught) { setError(friendlyError(caught).message) }
+    } catch (caught) {
+      const parsed = friendlyError(caught)
+      if (parsed.code === 'aborted') setNotice('请求已取消')
+      else setError(parsed.message)
+    }
     finally {
       if (publicMode) { setTurnstileToken(''); setTurnstileResetKey((value) => value + 1) }
       setLoading(false); requestController.current = null
@@ -198,11 +236,11 @@ function App() {
           </div>
         </details>
         <button className={`model-button ${(publicMode && publicConfig?.available) || (!publicMode && apiKey) ? 'connected' : ''}`} onClick={() => setProviderOpen(true)}><span className="status-dot" />{publicMode ? '免费公共服务' : apiKey ? provider.model : '配置模型'}<Settings2 size={16} /></button>
-        <div className="mobile-menu-wrap mobile-only">
-          <button className="icon-button" onClick={() => setMobileMenuOpen((open) => !open)} aria-label="打开应用菜单" aria-expanded={mobileMenuOpen}><Menu size={20} /></button>
-          {mobileMenuOpen && <div className="mobile-menu-panel">
-            <section><span>模型连接</span><button onClick={() => { setProviderOpen(true); setMobileMenuOpen(false) }}><Settings2 size={16} />服务与模型</button></section>
-            <section><span>配置</span><button onClick={() => { saveSettings(appConfig); setNotice('非敏感配置已保存到浏览器'); setMobileMenuOpen(false) }}><Check size={16} />保存配置</button><button onClick={() => { exportConfig(appConfig); setMobileMenuOpen(false) }}><Download size={16} />导出配置</button><button onClick={() => { importRef.current?.click(); setMobileMenuOpen(false) }}><FileUp size={16} />导入配置</button></section>
+        <div className="mobile-menu-wrap mobile-only" ref={mobileMenuRef}>
+          <button ref={mobileMenuButtonRef} className="icon-button" onClick={() => setMobileMenuOpen((open) => !open)} aria-label={mobileMenuOpen ? '关闭应用菜单' : '打开应用菜单'} aria-expanded={mobileMenuOpen} aria-controls="mobile-app-menu"><Menu size={20} /></button>
+          {mobileMenuOpen && <div className="mobile-menu-panel" id="mobile-app-menu" role="menu">
+            <section><span>模型连接</span><button role="menuitem" onClick={() => { setProviderOpen(true); setMobileMenuOpen(false) }}><Settings2 size={16} />服务与模型</button></section>
+            <section><span>配置</span><button role="menuitem" onClick={() => { saveSettings(appConfig); setNotice('非敏感配置已保存到浏览器'); setMobileMenuOpen(false) }}><Check size={16} />保存配置</button><button role="menuitem" onClick={() => { exportConfig(appConfig); setMobileMenuOpen(false) }}><Download size={16} />导出配置</button><button role="menuitem" onClick={() => { importRef.current?.click(); setMobileMenuOpen(false) }}><FileUp size={16} />导入配置</button></section>
           </div>}
         </div>
         <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => handleImport(e.target.files?.[0])} />
@@ -214,11 +252,11 @@ function App() {
 
       <section className="workspace-grid">
         <div className="composer-card">
-          <div className="card-heading"><div><span className="step-number">01</span><div><h2>{taskMode === 'analyze' ? '输入你想读懂的句子' : taskMode === 'correct' ? '输入你想检查的句子' : '输入两种想比较的表达'}</h2></div></div><span className="char-count">{text.length.toLocaleString()} / {inputLimit.toLocaleString()}</span></div>
+          <div className="card-heading"><div><span className="step-number">01</span><div><h2>{taskMode === 'analyze' ? '输入你想读懂的句子' : taskMode === 'correct' ? '输入你想检查的句子' : '输入两种想比较的表达'}</h2></div></div><span className="char-count">{taskMode === 'compare' ? `A ${text.length.toLocaleString()} · B ${comparisonText.length.toLocaleString()} / ${inputLimit.toLocaleString()}` : `${text.length.toLocaleString()} / ${inputLimit.toLocaleString()}`}</span></div>
           <div className="task-mode-tabs" role="tablist" aria-label="任务模式"><button className={taskMode === 'analyze' ? 'active' : ''} onClick={() => { setTaskMode('analyze'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'analyze'}>理解句子</button><button className={taskMode === 'correct' ? 'active' : ''} onClick={() => { setTaskMode('correct'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'correct'}>检查纠错</button><button className={taskMode === 'compare' ? 'active' : ''} onClick={() => { setTaskMode('compare'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'compare'}>比较表达</button></div>
           <textarea className="sentence-input" dir={direction} value={text} onChange={(e) => { setText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }} maxLength={inputLimit + 1000} placeholder={taskMode === 'correct' ? '输入你自己写的句子…' : taskMode === 'compare' ? '表达 A…' : '粘贴或输入任意语言的句子…'} aria-label={taskMode === 'compare' ? '表达 A' : '待处理文本'} />
-          {taskMode === 'compare' && <textarea className="sentence-input comparison-input" dir={direction} value={comparisonText} onChange={(e) => { setComparisonText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined) }} maxLength={inputLimit + 1000} placeholder="表达 B…" aria-label="表达 B" />}
-          <div className="sample-row"><span>试试：</span>{(taskMode === 'correct' ? [{ label: '英语纠错', text: 'I very like it.' }, { label: '日语纠错', text: '私は昨日学校に行きます。' }] : samples).map((sample) => <button key={sample.label} onClick={() => { setText(sample.text); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }}>{sample.label}<ChevronRight size={13} /></button>)}</div>
+          {taskMode === 'compare' && <textarea className="sentence-input comparison-input" dir={comparisonDirection} value={comparisonText} onChange={(e) => { setComparisonText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined) }} maxLength={inputLimit + 1000} placeholder="表达 B…" aria-label="表达 B" />}
+          <div className="sample-row"><span>试试：</span>{(taskMode === 'correct' ? correctionSamples : taskMode === 'compare' ? comparisonSamples : samples).map((sample) => <button key={sample.label} onClick={() => { setText(sample.text); setComparisonText('comparisonText' in sample && typeof sample.comparisonText === 'string' ? sample.comparisonText : ''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }}>{sample.label}<ChevronRight size={13} /></button>)}</div>
           <div className="language-controls">
             <label className="field"><span>原文语言</span><select value={analysis.sourceLanguage} onChange={(e) => updateAnalysis({ ...analysis, sourceLanguage: e.target.value })}>{LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select>{analysis.sourceLanguage === 'auto' && text && <small className="detection"><Sparkles size={12} />本地初步识别：{sourceLabel}（可手动修正）</small>}</label>
             <span className="language-arrow"><ArrowRight size={18} /></span>

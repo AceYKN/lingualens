@@ -152,7 +152,11 @@ async function callDeepSeek(env: PublicEnv, messages: Array<{ role: string; cont
   const controller = new AbortController()
   const onAbort = () => controller.abort()
   requestSignal.addEventListener('abort', onAbort)
-  const timeout = setTimeout(() => controller.abort(), 120000)
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, 120000)
   try {
     const response = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
@@ -176,7 +180,10 @@ async function callDeepSeek(env: PublicEnv, messages: Array<{ role: string; cont
     return await response.json() as ChatCompletionData
   } catch (error) {
     if (error instanceof ApiError) throw error
-    if (error instanceof DOMException && error.name === 'AbortError') throw new ApiError('模型响应超时，请稍后重试。', 'provider_timeout', 504)
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      if (requestSignal.aborted && !timedOut) throw new ApiError('请求已取消。', 'request_aborted', 408)
+      throw new ApiError('模型响应超时，请稍后重试。', 'provider_timeout', 504)
+    }
     throw new ApiError('无法连接模型服务，请稍后重试。', 'provider_network', 502)
   } finally {
     clearTimeout(timeout)

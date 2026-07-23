@@ -55,7 +55,11 @@ function endpoint(config: ProviderConfig) {
 
 async function send(config: ProviderConfig, apiKey: string, messages: Array<{ role: string; content: string }>, signal?: AbortSignal) {
   const timeout = new AbortController()
-  const timer = window.setTimeout(() => timeout.abort(), config.timeoutMs)
+  let timedOut = false
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true
+    timeout.abort()
+  }, config.timeoutMs)
   const onAbort = () => timeout.abort()
   signal?.addEventListener('abort', onAbort)
   try {
@@ -77,8 +81,14 @@ async function send(config: ProviderConfig, apiKey: string, messages: Array<{ ro
       throw new ProviderError(message, code, response.status)
     }
     return response.json() as Promise<ChatCompletionData>
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      if (timedOut) throw new ProviderError(`请求超过 ${Math.round(config.timeoutMs / 1000)} 秒未完成。请稍后重试或调高超时时间。`, 'timeout')
+      if (signal?.aborted) throw new ProviderError('请求已取消。', 'aborted')
+    }
+    throw error
   } finally {
-    window.clearTimeout(timer)
+    globalThis.clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
   }
 }
