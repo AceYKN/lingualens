@@ -111,6 +111,29 @@ footer{border-top:1px solid rgba(83,103,94,.13);height:80px;padding:0 max(24px,c
   .issue-change,.comparison-expressions span{
     color:#aab7b0
   }
+  .segment-tile p{color:#c5d0ca}
+  .segment-type{color:#aebbb5}
+  .segment-tile:hover,.segment-tile:focus{
+    background:#31443a;
+    border-color:#719889
+  }
+  .translation-step.process p{
+    background:#1b2520;
+    color:#d4dfda;
+    box-shadow:inset 0 0 0 1px #3b4b43
+  }
+  .example-line{
+    border-color:#4a5a52;
+    color:#d0dad5
+  }
+  .vocab-head{color:#b5c1bb}
+  .ambiguity-list article{
+    background:#332b25;
+    border-left-color:#d39a73
+  }
+  .ambiguity-list article>div{color:#e0ae8b}
+  .ambiguity-list p{color:#cbbeb5}
+  .example-number{color:rgba(141,181,165,.14)}
 
   .data-chips span,.flow-dot,.function-pill,.example-line span,
   .verification-flow>div>span{
