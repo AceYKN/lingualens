@@ -1,9 +1,9 @@
 import {
   AudioLines, BookOpenText, Braces, Check, Copy, Download, FileJson, FileText,
-  GitBranch, Info, Languages, Lightbulb, MessageCircleMore, Sparkles, TextSearch, TriangleAlert,
+  GitBranch, Info, Languages, Lightbulb, MessageCircleMore, TextSearch, TriangleAlert,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { AnalysisResult, Segment, TokenUsage } from '../types/analysis'
 import { ANALYSIS_MODULES } from '../analysis/modules'
 import { downloadFile, resultToMarkdown } from '../utils/export'
@@ -33,7 +33,7 @@ const keyLabels: Record<string, string> = {
 
 const isPresent = (value: unknown) => value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0)
 const asText = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value) : ''
-const confidenceLabel = (value?: unknown) => value === 'high' ? '确定' : value === 'low' ? '需要上下文' : value === 'medium' ? '可能' : null
+const confidenceLabel = (value?: unknown) => value === 'low' ? '需上下文' : value === 'medium' ? '视上下文' : null
 const records = (value: unknown): RecordItem[] => Array.isArray(value) ? value.filter((item): item is RecordItem => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : []
 
 function Confidence({ value }: { value?: unknown }) {
@@ -114,34 +114,45 @@ function renderModule(key: string, result: AnalysisResult, onSegmentHover: Props
 
 export function ResultView({ result, enabled, usage, onSegmentHover }: Props) {
   const available = ANALYSIS_MODULES.map((module) => module.id).filter((key) => key !== 'summary' && enabled[key] && isPresent(result[key]))
-  const [active, setActive] = useState(available[0] ?? '')
   const [copied, setCopied] = useState('')
-  useEffect(() => { if (!available.includes(active)) setActive(available[0] ?? '') }, [active, available])
   const copy = async (key: string, value: unknown) => { await navigator.clipboard.writeText(typeof value === 'string' ? value : JSON.stringify(value, null, 2)); setCopied(key); setTimeout(() => setCopied(''), 1500) }
-  const current = moduleMeta[active]
+  const copyResult = async () => {
+    await navigator.clipboard.writeText(resultToMarkdown(result).replace(/[#*`]/g, ''))
+    setCopied('all')
+    setTimeout(() => setCopied(''), 1500)
+  }
 
   return <section className="results" aria-live="polite">
     <div className="result-summary">
-      <div className="result-summary-copy"><div className="summary-top"><span className="language-pill">{result.metadata.detectedLanguage || '未知语言'}</span>{result.summary.difficulty && <span className="difficulty">{result.summary.difficulty}</span>}{usage && <span className="usage-pill">{usage.totalTokens.toLocaleString()} tokens</span>}<Confidence value={result.metadata.confidence} /></div><span className="eyebrow light"><Sparkles size={14} />分析结论</span><h2>{result.summary.meaning || result.translations?.natural || '分析完成'}</h2>
+      <div className="result-summary-copy"><div className="summary-top"><span className="language-pill">{result.metadata.detectedLanguage || '未知语言'}</span>{result.summary.difficulty && <span className="difficulty">{result.summary.difficulty}</span>}<Confidence value={result.metadata.confidence} /></div><span className="eyebrow light">含义</span><h2>{result.summary.meaning || result.translations?.natural || '暂无结果'}</h2>
         {result.translations?.natural && result.translations.natural.trim() !== result.summary.meaning.trim() && <div className="summary-translation"><span>自然表达</span><p>{result.translations.natural}</p></div>}
         {result.summary.keyGrammar?.length ? <div className="tag-list">{result.summary.keyGrammar.map((item) => <span key={item}>{item}</span>)}</div> : null}
       </div>
     </div>
 
-    <div className="result-toolbar"><div className="toolbar-actions">
-      <button className="secondary-button small" onClick={() => copy('all', result)}>{copied === 'all' ? <Check size={16} /> : <Copy size={16} />}复制全部</button>
-      <button className="secondary-button small" onClick={() => downloadFile('lingualens-analysis.md', resultToMarkdown(result), 'text/markdown')}><FileText size={16} />Markdown</button>
-      <button className="secondary-button small" onClick={() => downloadFile('lingualens-analysis.json', JSON.stringify(result, null, 2), 'application/json')}><FileJson size={16} />JSON</button>
-      <button className="secondary-button small" onClick={() => downloadFile('lingualens-analysis.txt', resultToMarkdown(result).replace(/[#*`]/g, ''), 'text/plain')}><Download size={16} />文本</button>
-    </div></div>
-
-    {active && current && <div className="analysis-workbench">
-      <nav className="module-rail" aria-label="分析模块">{available.map((key) => { const meta = moduleMeta[key]; if (!meta) return null; const Icon = meta.icon; return <button className={active === key ? 'active' : ''} onClick={() => { setActive(key); onSegmentHover(null) }} aria-current={active === key ? 'page' : undefined} aria-label={`${meta.label}：${meta.hint}`} key={key}><Icon size={18} /><span><strong>{meta.label}</strong></span></button> })}</nav>
-      <div className="module-stage">
-        <header><div className="stage-title"><span className="stage-icon">{(() => { const Icon = current.icon; return <Icon size={20} /> })()}</span><div><h3>{current.label}</h3></div></div><button className="copy-module" onClick={() => copy(active, result[active])}>{copied === active ? <Check size={16} /> : <Copy size={16} />}{copied === active ? '已复制' : '复制本模块'}</button></header>
-        <div className="module-content" key={active}>{renderModule(active, result, onSegmentHover)}</div>
+    <div className="result-toolbar">
+      <nav className="result-toc" aria-label="结果目录">{available.map((key) => moduleMeta[key] ? <a href={`#result-${key}`} key={key}>{moduleMeta[key].label}</a> : null)}</nav>
+      <div className="toolbar-actions">
+        <button className="secondary-button small" onClick={copyResult}>{copied === 'all' ? <Check size={16} /> : <Copy size={16} />}{copied === 'all' ? '已复制' : '复制结果'}</button>
+        <details className="export-menu"><summary className="secondary-button small"><Download size={16} />导出</summary><div>
+          <button onClick={() => downloadFile('lingualens-analysis.md', resultToMarkdown(result), 'text/markdown')}><FileText size={16} />Markdown</button>
+          <button onClick={() => downloadFile('lingualens-analysis.json', JSON.stringify(result, null, 2), 'application/json')}><FileJson size={16} />JSON</button>
+          <button onClick={() => downloadFile('lingualens-analysis.txt', resultToMarkdown(result).replace(/[#*`]/g, ''), 'text/plain')}><Download size={16} />文本</button>
+        </div></details>
       </div>
-    </div>}
-    <div className="accuracy-note"><Info size={16} /><span>AI 生成的语法、翻译与发音信息可能存在错误。低置信度内容需要结合上下文核实。</span></div>
+    </div>
+
+    <div className="analysis-document">{available.map((key) => {
+      const meta = moduleMeta[key]
+      if (!meta) return null
+      const Icon = meta.icon
+      return <section className="analysis-section" id={`result-${key}`} key={key}>
+        <header><div className="stage-title"><span className="stage-icon"><Icon size={19} /></span><h3>{meta.label}</h3></div><button className="copy-module" onClick={() => copy(key, result[key])}>{copied === key ? <Check size={16} /> : <Copy size={16} />}{copied === key ? '已复制' : '复制'}</button></header>
+        <div className="module-content">{renderModule(key, result, onSegmentHover)}</div>
+      </section>
+    })}</div>
+
+    <details className="result-meta-details"><summary>结果详情</summary><div><span>原文语言：{result.metadata.detectedLanguage || '未知'}</span>{result.metadata.analysisLevel && <span>分析级别：{result.metadata.analysisLevel}</span>}{usage && <span>用量：{usage.totalTokens.toLocaleString()} tokens</span>}</div></details>
+    <div className="accuracy-note"><Info size={16} /><span>模型输出可能有误，重要内容请核对。</span></div>
   </section>
 }

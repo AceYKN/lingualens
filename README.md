@@ -2,7 +2,7 @@
 
 多语言句子解构器，支持两种连接方式：
 
-- **免费公共服务**：浏览器调用 Cloudflare Pages Function，由服务端使用站点专用 DeepSeek Key；访客不需要配置 Key。
+- **公共服务**：浏览器调用 Cloudflare Pages Function，由服务端使用站点专用 DeepSeek Key；访客不需要配置 Key。
 - **自备 Key（BYOK）**：浏览器直接调用用户选择的 OpenAI 兼容接口，文本与 Key 不经过项目方服务。
 
 ## 安全设计

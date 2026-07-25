@@ -13,15 +13,15 @@ const enabled = (...ids: string[]) => Object.fromEntries(ANALYSIS_MODULES.map((i
 
 export const PRESETS: Record<Exclude<PresetId, 'custom'>, AnalysisPreset> = {
   quick: {
-    label: '快速理解', description: '看懂意思、关键句型和词语', detail: 'concise',
+    label: '简要', description: '含义、关键句型和词语', detail: 'concise',
     modules: enabled('translations', 'grammar', 'structure', 'vocabulary'),
   },
   standard: {
-    label: '学习拆解', description: '逐层理解成分、句型、词汇与语用', detail: 'standard',
+    label: '标准', description: '成分、句型、词汇和语用', detail: 'standard',
     modules: enabled('translations', 'segments', 'grammar', 'vocabulary', 'structure', 'usage'),
   },
   deep: {
-    label: '全面研究', description: '加入读音、歧义、例句与充分解释', detail: 'detailed',
+    label: '完整', description: '增加读音、歧义和例句', detail: 'detailed',
     modules: enabled(...ANALYSIS_MODULE_IDS),
   },
 }
@@ -40,7 +40,7 @@ export const DEFAULT_ANALYSIS: AnalysisConfig = {
   promptTemplate: DEFAULT_PROMPT_TEMPLATE,
   outputFormat: 'cards',
   maxInputLength: 2000,
-  exampleCount: 2,
+  exampleCount: 1,
 }
 
 export function cloneAnalysisConfig(config: AnalysisConfig): AnalysisConfig {
@@ -98,6 +98,11 @@ export function normalizeAnalysisConfig(config: AnalysisConfig): AnalysisConfig 
   }
 
   const promptTemplate = config.promptTemplate.includes('Use this shape while omitting no enabled module:')
+    || (
+      config.promptTemplate.startsWith('You are LinguaLens, a careful multilingual language tutor.')
+      && config.promptTemplate.includes('Audience and presentation:')
+      && !config.promptTemplate.includes('State conclusions directly.')
+    )
     ? DEFAULT_PROMPT_TEMPLATE
     : config.promptTemplate
 

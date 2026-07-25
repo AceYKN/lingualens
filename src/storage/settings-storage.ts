@@ -4,10 +4,12 @@ import { DEFAULT_PROVIDER } from '../types/config'
 import { ANALYSIS_MODULE_IDS } from '../analysis/modules'
 import { DEFAULT_ANALYSIS, cloneAnalysisConfig, normalizeAnalysisConfig } from '../analysis/presets'
 import type { ConnectionMode } from '../public-service/types'
+import type { TaskMode } from '../types/analysis'
 
 const SETTINGS_KEY = 'lingualens:settings:v1'
 const API_KEY = 'lingualens:api-key:v1'
 const CONNECTION_MODE = 'lingualens:connection-mode:v1'
+const TASK_MODE = 'lingualens:task-mode:v1'
 
 export const defaultAppConfig = (): AppConfig => ({ version: 1, provider: { ...DEFAULT_PROVIDER }, analysis: cloneAnalysisConfig(DEFAULT_ANALYSIS) })
 
@@ -45,5 +47,10 @@ export function loadSavedApiKey() { return localStorage.getItem(API_KEY) ?? '' }
 export function saveApiKey(key: string) { if (key) localStorage.setItem(API_KEY, key); else localStorage.removeItem(API_KEY) }
 export function loadConnectionMode(): ConnectionMode { return localStorage.getItem(CONNECTION_MODE) === 'byok' ? 'byok' : 'public' }
 export function saveConnectionMode(mode: ConnectionMode) { localStorage.setItem(CONNECTION_MODE, mode) }
-export function clearAllData() { localStorage.removeItem(SETTINGS_KEY); localStorage.removeItem(API_KEY); localStorage.removeItem(CONNECTION_MODE) }
+export function loadTaskMode(): TaskMode {
+  const mode = localStorage.getItem(TASK_MODE)
+  return mode === 'correct' || mode === 'compare' ? mode : 'analyze'
+}
+export function saveTaskMode(mode: TaskMode) { localStorage.setItem(TASK_MODE, mode) }
+export function clearAllData() { localStorage.removeItem(SETTINGS_KEY); localStorage.removeItem(API_KEY); localStorage.removeItem(CONNECTION_MODE); localStorage.removeItem(TASK_MODE) }
 export function parseImportedConfig(raw: string): AppConfig { return normalizeAppConfig(importedSchema.parse(JSON.parse(raw))) }
