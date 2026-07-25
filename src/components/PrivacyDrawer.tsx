@@ -19,7 +19,7 @@ export function PrivacyDrawer({ open, mode, onClose }: Props) {
         <button className="icon-button" data-dialog-initial-focus onClick={onClose} aria-label="关闭隐私与安全说明"><X size={20} /></button>
       </div>
 
-      <div className="privacy-hero"><ShieldCheck size={24} /><div><strong>{publicMode ? '公共服务' : '自备 Key'}</strong><p>{publicMode ? '句子经 Cloudflare Function 转发，站点不保存正文或分析历史。' : '浏览器直接连接你配置的模型服务，项目方不接收文本或 API Key。'}</p></div></div>
+      <div className="privacy-hero"><ShieldCheck size={24} /><div><strong>{publicMode ? '公共免费模式' : '自备 Key 模式'}</strong><p>{publicMode ? '句子经受保护的 Cloudflare Function 转发，站点不保存正文或分析历史。' : '浏览器直接连接你配置的模型服务，项目方不接收文本或 API Key。'}</p></div></div>
 
       <div className="privacy-detail-list">
         <section><span><Cloud size={18} /></span><div><h3>数据流向</h3><p>{publicMode ? '浏览器 → Cloudflare Pages Function → DeepSeek。Cloudflare 与 DeepSeek 会按照各自的服务和隐私政策处理请求。' : '浏览器 → 你选择的 OpenAI 兼容接口。连接地址、模型和请求参数均由你控制。'}</p></div></section>
@@ -27,8 +27,8 @@ export function PrivacyDrawer({ open, mode, onClose }: Props) {
         <section><span>{publicMode ? <LockKeyhole size={18} /> : <KeyRound size={18} />}</span><div><h3>{publicMode ? '密钥与防滥用' : 'API Key 安全'}</h3><p>{publicMode ? '站点 Key 存在 Cloudflare 加密 Secret 中，不会发送给浏览器。每次调用都验证 Turnstile，并受分钟、每日和全站额度保护。' : '配置导入、导出与分析结果不会包含 API Key。请勿在公共或共享设备上启用“保存到当前浏览器”。'}</p></div></section>
       </div>
 
-      <div className="privacy-warning"><LockKeyhole size={17} /><p>不要输入密码、支付信息、证件号码、医疗记录或其他敏感个人信息。模型输出仅供参考。</p></div>
-      <button className="primary-button full" onClick={onClose}>关闭</button>
+      <div className="privacy-warning"><LockKeyhole size={17} /><p>无论使用哪种模式，都不要输入密码、支付信息、证件号码、医疗记录或其他敏感个人信息。AI 分析仅供学习参考。</p></div>
+      <button className="primary-button full" onClick={onClose}>我已了解</button>
     </aside>
   </div>
 }

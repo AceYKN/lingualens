@@ -95,14 +95,14 @@ export function AdvancedSettings({ open, publicMode, config, onClose, onApply }:
 
   return <div className="drawer-layer" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <aside ref={dialogRef} className="drawer wide" role="dialog" aria-modal="true" aria-labelledby="advanced-title" tabIndex={-1}>
-      <div className="drawer-header"><h2 id="advanced-title">自定义输出</h2><button className="icon-button" data-dialog-initial-focus onClick={onClose} aria-label="关闭输出设置"><X size={20} /></button></div>
+      <div className="drawer-header"><h2 id="advanced-title">高级分析设置</h2><button className="icon-button" data-dialog-initial-focus onClick={onClose} aria-label="关闭高级设置"><X size={20} /></button></div>
 
       <section className="settings-section"><h3>回答方式</h3><div className="choice-grid">
         <fieldset className="choice-group"><legend>怎么讲</legend>{explanationStyles.map(([value, label, description]) => <label className={explanationStyleOf(draft) === value ? 'active' : ''} key={value}><input type="radio" name="explanation-style" checked={explanationStyleOf(draft) === value} onChange={() => setDraft((current) => withExplanationStyle(current, value))} /><span><strong>{label}</strong><small>{description}</small></span></label>)}</fieldset>
         <fieldset className="choice-group"><legend>讲多细</legend>{visibleDetails.map(([value, label, description]) => <label className={visibleDetailOf(draft.detail) === value ? 'active' : ''} key={value}><input type="radio" name="answer-detail" checked={visibleDetailOf(draft.detail) === value} onChange={() => setDraft((current) => withVisibleDetail(current, value))} /><span><strong>{label}</strong><small>{description}</small></span></label>)}</fieldset>
       </div></section>
 
-      <section className="settings-section"><div className="section-heading"><div><h3>内容范围</h3><p>核心含义始终保留。</p></div><span className="count-badge">{selectedFocusCount} 项</span></div>
+      <section className="settings-section"><div className="section-heading"><div><h3>想看哪些内容</h3><p>“核心含义”始终保留。对最关心的项目开启“重点讲解”即可，无需理解抽象深度等级。</p></div><span className="count-badge">{selectedFocusCount} 项</span></div>
         <div className="focus-settings">{ANALYSIS_FOCUSES.map((focus) => {
           const enabledCount = focus.moduleIds.filter((id) => draft.modules[id]).length
           const active = enabledCount > 0

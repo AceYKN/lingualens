@@ -44,14 +44,14 @@ export function ProviderDrawer(props: Props) {
       </div>
 
       <div className="connection-tabs" role="tablist" aria-label="连接方式">
-        <button role="tab" aria-selected={mode === 'public'} className={mode === 'public' ? 'active' : ''} onClick={() => props.onModeChange('public')}><Cloud size={18} /><span><strong>公共服务</strong><small>无需 API Key</small></span></button>
+        <button role="tab" aria-selected={mode === 'public'} className={mode === 'public' ? 'active' : ''} onClick={() => props.onModeChange('public')}><Cloud size={18} /><span><strong>免费公共服务</strong><small>无需 API Key</small></span></button>
         <button role="tab" aria-selected={mode === 'byok'} className={mode === 'byok' ? 'active' : ''} onClick={() => props.onModeChange('byok')}><KeyRound size={18} /><span><strong>自备 Key</strong><small>浏览器直接连接</small></span></button>
       </div>
 
       {mode === 'public' ? <>
         <div className={`public-service-card ${publicConfig?.available ? 'ready' : ''}`}>
           <span className="service-icon">{publicConfig?.available ? <ShieldCheck size={22} /> : <Cloud size={22} />}</span>
-          <div><strong>{publicConfig?.available ? '公共服务可用' : publicConfig ? '公共服务尚未配置' : '正在检查公共服务…'}</strong><p>{publicConfig?.available ? `经 Cloudflare Function 连接 ${publicConfig.model}；服务端固定模型与提示词，不保存句子正文。` : publicConfig?.message ?? '正在读取运行状态。'}</p></div>
+          <div><strong>{publicConfig?.available ? '公共服务可用' : publicConfig ? '公共服务尚未配置' : '正在检查公共服务…'}</strong><p>{publicConfig?.available ? `由 Cloudflare 安全代理连接 ${publicConfig.model}；服务端固定模型与分析提示，不保存句子正文。` : publicConfig?.message ?? '正在读取运行状态。'}</p></div>
         </div>
         <div className="quota-grid">
           <div><small>每分钟</small><strong>{publicQuota ? `${publicQuota.minuteRemaining} 次剩余` : `${publicConfig?.minuteLimit ?? 10} 次`}</strong></div>
@@ -59,10 +59,10 @@ export function ProviderDrawer(props: Props) {
           <div><small>单次文本</small><strong>{publicConfig?.inputLimit ?? 500} 字符</strong></div>
           <div><small>深度输出上限</small><strong>{Math.round((publicConfig?.maxOutputTokens ?? 16000) / 1000)}K Tokens</strong></div>
         </div>
-        <div className="privacy-callout compact"><ShieldCheck size={18} /><div><strong>数据处理</strong><p>句子会经过本项目的 Cloudflare Function 转发至 DeepSeek。项目不保存正文或分析历史；访客 IP 仅作为短期额度键，Cloudflare 与 DeepSeek 仍会按各自政策处理请求。</p></div></div>
+        <div className="privacy-callout compact"><ShieldCheck size={18} /><div><strong>公开模式的数据边界</strong><p>句子会经过本项目的 Cloudflare Function 转发至 DeepSeek。项目不保存正文或分析历史；访客 IP 仅作为短期额度键，Cloudflare 与 DeepSeek 仍会按各自政策处理请求。</p></div></div>
         {!publicConfig?.available && <button className="secondary-button full" onClick={() => props.onModeChange('byok')}><KeyRound size={17} />改用自备 Key</button>}
       </> : <>
-        <div className="privacy-callout compact"><KeyRound size={18} /><div><strong>自备 Key</strong><p>Key 默认仅保存在当前页面内存中，并由浏览器直接发送到下方 API 地址。</p></div></div>
+        <div className="privacy-callout compact"><KeyRound size={18} /><div><strong>你的 Key，你的连接</strong><p>默认仅保存在当前页面内存中，并由浏览器直接发送到下方 API 地址。</p></div></div>
 
         <div className="form-stack">
           <label className="field"><span>服务提供商</span><select value={providerId} onChange={(e) => chooseProvider(e.target.value)}><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option><option value="custom">自定义 OpenAI 兼容接口</option></select></label>

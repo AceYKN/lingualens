@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, CircleStop, Download, ExternalLink, FileUp, Languages, LoaderCircle, LockKeyhole, Menu, Settings2, SlidersHorizontal, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ChevronRight, CircleStop, Download, ExternalLink, FileUp, Heart, Languages, LoaderCircle, LockKeyhole, Menu, Settings2, SlidersHorizontal, Sparkles, WandSparkles, X } from 'lucide-react'
 import { isComparisonResult, isCorrectionResult, type Segment, type TaskMode, type TaskResult, type TestResult, type TokenUsage } from './types/analysis'
 import type { AnalysisConfig, AppConfig, PresetId, ProviderConfig } from './types/config'
 import { PRESETS, applyPreset } from './analysis/presets'
@@ -7,7 +7,7 @@ import { EXPLANATION_LANGUAGES, LANGUAGES, detectLanguageLocally, isRtlLanguage 
 import { buildPrompt } from './analysis/prompt-builder'
 import { openAICompatibleProvider } from './providers/openai-compatible'
 import { friendlyError } from './providers/errors'
-import { clearAllData, defaultAppConfig, loadConnectionMode, loadSavedApiKey, loadSettings, loadTaskMode, parseImportedConfig, saveApiKey, saveConnectionMode, saveSettings, saveTaskMode } from './storage/settings-storage'
+import { clearAllData, defaultAppConfig, loadConnectionMode, loadSavedApiKey, loadSettings, parseImportedConfig, saveApiKey, saveConnectionMode, saveSettings } from './storage/settings-storage'
 import { exportConfig } from './utils/export'
 import { ProviderDrawer } from './components/ProviderDrawer'
 import { AdvancedSettings } from './components/AdvancedSettings'
@@ -60,7 +60,7 @@ function App() {
   const [turnstileResetKey, setTurnstileResetKey] = useState(0)
   const [text, setText] = useState('')
   const [comparisonText, setComparisonText] = useState('')
-  const [taskMode, setTaskMode] = useState<TaskMode>(() => loadTaskMode())
+  const [taskMode, setTaskMode] = useState<TaskMode>('analyze')
   const [result, setResult] = useState<TaskResult | null>(null)
   const [resultModules, setResultModules] = useState<Record<string, boolean> | null>(null)
   const [lastUsage, setLastUsage] = useState<TokenUsage | undefined>()
@@ -94,10 +94,10 @@ function App() {
     [text, effectiveAnalysis, outputLimit, taskMode, comparisonText],
   )
   const publicServiceStatus = !publicConfig
-    ? '检查中'
+    ? '正在检查服务状态…'
     : publicConfig.available
-      ? '公共服务可用'
-      : '公共服务不可用'
+      ? '已就绪 · 免费额度可用'
+      : '暂不可用 · 请使用自备 Key'
 
   useEffect(() => {
     const controller = new AbortController()
@@ -145,16 +145,8 @@ function App() {
     }
   }, [mobileMenuOpen])
 
-  const updateProvider = (providerConfig: ProviderConfig) => setAppConfig((current) => {
-    const next = { ...current, provider: providerConfig }
-    saveSettings(next)
-    return next
-  })
-  const updateAnalysis = (analysisConfig: AnalysisConfig) => setAppConfig((current) => {
-    const next = { ...current, analysis: analysisConfig }
-    saveSettings(next)
-    return next
-  })
+  const updateProvider = (next: ProviderConfig) => setAppConfig((current) => ({ ...current, provider: next }))
+  const updateAnalysis = (next: AnalysisConfig) => setAppConfig((current) => ({ ...current, analysis: next }))
   const changeConnectionMode = (mode: ConnectionMode) => {
     setConnectionMode(mode); saveConnectionMode(mode); setError(''); setTurnstileToken(''); setTurnstileResetKey((value) => value + 1)
   }
@@ -171,7 +163,6 @@ function App() {
   }
 
   const analyze = async () => {
-    if (loading) return
     const trimmed = text.trim()
     if (!trimmed) { setError(taskMode === 'correct' ? '请输入需要检查的句子。' : '请输入需要分析的句子或短文本。'); return }
     if (trimmed.length > inputLimit) { setError(`文本超过 ${inputLimit.toLocaleString()} 字符限制，请缩短后重试。`); return }
@@ -219,9 +210,6 @@ function App() {
   }
 
   const selectPreset = (preset: PresetId) => updateAnalysis(applyPreset(analysis, preset))
-  const changeTaskMode = (mode: TaskMode) => {
-    setTaskMode(mode); saveTaskMode(mode); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null); setError('')
-  }
   const sourceLabel = LANGUAGES.find(([code]) => code === detectedLanguage)?.[1] ?? '未知'
   const errorAction = error.includes('安全验证')
     ? { label: '前往验证', onClick: () => document.querySelector('.verification-flow')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
@@ -242,16 +230,17 @@ function App() {
         <details className="config-menu mobile-hide">
           <summary className="nav-button"><Settings2 size={16} />配置</summary>
           <div className="config-menu-panel">
+            <button onClick={() => { saveSettings(appConfig); setNotice('非敏感配置已保存到浏览器') }}><Check size={16} />保存配置</button>
             <button onClick={() => exportConfig(appConfig)}><Download size={16} />导出配置</button>
             <button onClick={() => importRef.current?.click()}><FileUp size={16} />导入配置</button>
           </div>
         </details>
-        <button className={`model-button ${(publicMode && publicConfig?.available) || (!publicMode && apiKey) ? 'connected' : ''}`} onClick={() => setProviderOpen(true)}><span className="status-dot" />{publicMode ? '公共服务' : apiKey ? provider.model : '配置模型'}<Settings2 size={16} /></button>
+        <button className={`model-button ${(publicMode && publicConfig?.available) || (!publicMode && apiKey) ? 'connected' : ''}`} onClick={() => setProviderOpen(true)}><span className="status-dot" />{publicMode ? '免费公共服务' : apiKey ? provider.model : '配置模型'}<Settings2 size={16} /></button>
         <div className="mobile-menu-wrap mobile-only" ref={mobileMenuRef}>
           <button ref={mobileMenuButtonRef} className="icon-button" onClick={() => setMobileMenuOpen((open) => !open)} aria-label={mobileMenuOpen ? '关闭应用菜单' : '打开应用菜单'} aria-expanded={mobileMenuOpen} aria-controls="mobile-app-menu"><Menu size={20} /></button>
           {mobileMenuOpen && <div className="mobile-menu-panel" id="mobile-app-menu" role="menu">
             <section><span>模型连接</span><button role="menuitem" onClick={() => { setProviderOpen(true); setMobileMenuOpen(false) }}><Settings2 size={16} />服务与模型</button></section>
-            <section><span>配置</span><button role="menuitem" onClick={() => { exportConfig(appConfig); setMobileMenuOpen(false) }}><Download size={16} />导出配置</button><button role="menuitem" onClick={() => { importRef.current?.click(); setMobileMenuOpen(false) }}><FileUp size={16} />导入配置</button></section>
+            <section><span>配置</span><button role="menuitem" onClick={() => { saveSettings(appConfig); setNotice('非敏感配置已保存到浏览器'); setMobileMenuOpen(false) }}><Check size={16} />保存配置</button><button role="menuitem" onClick={() => { exportConfig(appConfig); setMobileMenuOpen(false) }}><Download size={16} />导出配置</button><button role="menuitem" onClick={() => { importRef.current?.click(); setMobileMenuOpen(false) }}><FileUp size={16} />导入配置</button></section>
           </div>}
         </div>
         <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => handleImport(e.target.files?.[0])} />
@@ -259,41 +248,39 @@ function App() {
     </header>
 
     <main id="top">
-      <section className="intro-bar compact"><h1>句子分析</h1></section>
+      <section className="intro-bar"><h1>读懂一句话，<em>从结构开始。</em></h1></section>
 
-      <section className="workspace-grid compact-workspace">
+      <section className="workspace-grid">
         <div className="composer-card">
-          <div className="composer-heading"><h2>{taskMode === 'analyze' ? '输入文本' : taskMode === 'correct' ? '输入待检查文本' : '输入两种表达'}</h2><span className="char-count">{taskMode === 'compare' ? `A ${text.length.toLocaleString()} · B ${comparisonText.length.toLocaleString()} / ${inputLimit.toLocaleString()}` : `${text.length.toLocaleString()} / ${inputLimit.toLocaleString()}`}</span></div>
-          <div className="task-mode-tabs" role="tablist" aria-label="任务模式"><button className={taskMode === 'analyze' ? 'active' : ''} onClick={() => changeTaskMode('analyze')} role="tab" aria-selected={taskMode === 'analyze'}>分析</button><button className={taskMode === 'correct' ? 'active' : ''} onClick={() => changeTaskMode('correct')} role="tab" aria-selected={taskMode === 'correct'}>纠错</button><button className={taskMode === 'compare' ? 'active' : ''} onClick={() => changeTaskMode('compare')} role="tab" aria-selected={taskMode === 'compare'}>对比</button></div>
-          <textarea className="sentence-input" dir={direction} value={text} onChange={(e) => { setText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void analyze() } }} maxLength={inputLimit + 1000} placeholder={taskMode === 'correct' ? '输入文本…' : taskMode === 'compare' ? '表达 A…' : '粘贴或输入文本…'} aria-label={taskMode === 'compare' ? '表达 A' : '待处理文本'} />
-          {taskMode === 'compare' && <textarea className="sentence-input comparison-input" dir={comparisonDirection} value={comparisonText} onChange={(e) => { setComparisonText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined) }} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void analyze() } }} maxLength={inputLimit + 1000} placeholder="表达 B…" aria-label="表达 B" />}
-
-          <details className="sample-menu"><summary>示例</summary><div className="sample-row">{(taskMode === 'correct' ? correctionSamples : taskMode === 'compare' ? comparisonSamples : samples).map((sample) => <button key={sample.label} onClick={() => { setText(sample.text); setComparisonText('comparisonText' in sample && typeof sample.comparisonText === 'string' ? sample.comparisonText : ''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }}>{sample.label}</button>)}</div></details>
-
-          <div className="composer-options">
-            <label><span>原文</span><select value={analysis.sourceLanguage} onChange={(e) => updateAnalysis({ ...analysis, sourceLanguage: e.target.value })}>{LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select></label>
-            <label><span>输出</span><select value={analysis.explanationLanguage} onChange={(e) => updateAnalysis({ ...analysis, explanationLanguage: e.target.value, translationLanguage: e.target.value })}>{EXPLANATION_LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select></label>
-            {taskMode === 'analyze' && <label><span>范围</span><select value={analysis.preset} onChange={(e) => { const preset = e.target.value as PresetId; if (preset === 'custom') setAdvancedOpen(true); else selectPreset(preset) }}><option value="quick">{PRESETS.quick.label}</option><option value="standard">{PRESETS.standard.label}</option><option value="deep">{PRESETS.deep.label}</option>{analysis.preset === 'custom' && <option value="custom">自定义</option>}</select></label>}
-            {taskMode === 'analyze' && <button className="options-button" onClick={() => setAdvancedOpen(true)}><SlidersHorizontal size={16} />调整</button>}
+          <div className="card-heading"><div><span className="step-number">01</span><div><h2>{taskMode === 'analyze' ? '输入你想读懂的句子' : taskMode === 'correct' ? '输入你想检查的句子' : '输入两种想比较的表达'}</h2></div></div><span className="char-count">{taskMode === 'compare' ? `A ${text.length.toLocaleString()} · B ${comparisonText.length.toLocaleString()} / ${inputLimit.toLocaleString()}` : `${text.length.toLocaleString()} / ${inputLimit.toLocaleString()}`}</span></div>
+          <div className="task-mode-tabs" role="tablist" aria-label="任务模式"><button className={taskMode === 'analyze' ? 'active' : ''} onClick={() => { setTaskMode('analyze'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'analyze'}>理解句子</button><button className={taskMode === 'correct' ? 'active' : ''} onClick={() => { setTaskMode('correct'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'correct'}>检查纠错</button><button className={taskMode === 'compare' ? 'active' : ''} onClick={() => { setTaskMode('compare'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'compare'}>比较表达</button></div>
+          <textarea className="sentence-input" dir={direction} value={text} onChange={(e) => { setText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }} maxLength={inputLimit + 1000} placeholder={taskMode === 'correct' ? '输入你自己写的句子…' : taskMode === 'compare' ? '表达 A…' : '粘贴或输入任意语言的句子…'} aria-label={taskMode === 'compare' ? '表达 A' : '待处理文本'} />
+          {taskMode === 'compare' && <textarea className="sentence-input comparison-input" dir={comparisonDirection} value={comparisonText} onChange={(e) => { setComparisonText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined) }} maxLength={inputLimit + 1000} placeholder="表达 B…" aria-label="表达 B" />}
+          <div className="sample-row"><span>试试：</span>{(taskMode === 'correct' ? correctionSamples : taskMode === 'compare' ? comparisonSamples : samples).map((sample) => <button key={sample.label} onClick={() => { setText(sample.text); setComparisonText('comparisonText' in sample && typeof sample.comparisonText === 'string' ? sample.comparisonText : ''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }}>{sample.label}<ChevronRight size={13} /></button>)}</div>
+          <div className="language-controls">
+            <label className="field"><span>原文语言</span><select value={analysis.sourceLanguage} onChange={(e) => updateAnalysis({ ...analysis, sourceLanguage: e.target.value })}>{LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select>{analysis.sourceLanguage === 'auto' && text && <small className="detection"><Sparkles size={12} />本地初步识别：{sourceLabel}（可手动修正）</small>}</label>
+            <span className="language-arrow"><ArrowRight size={18} /></span>
+            <label className="field"><span>解释与翻译语言</span><select value={analysis.explanationLanguage} onChange={(e) => updateAnalysis({ ...analysis, explanationLanguage: e.target.value, translationLanguage: e.target.value })}>{EXPLANATION_LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select></label>
           </div>
-          {analysis.sourceLanguage === 'auto' && text && <p className="detection">识别为 {sourceLabel}</p>}
-
-          <div className="request-bar">
-            <button className={`connection-status ${(publicMode && publicConfig?.available) || (!publicMode && apiKey) ? 'connected' : ''}`} onClick={() => setProviderOpen(true)}><span className="status-dot" />{publicMode ? publicServiceStatus : apiKey ? provider.model : '配置模型'}</button>
-            {text.trim() && <details className="request-details"><summary>请求详情</summary><div className="token-estimate"><div><span>Token 预估</span><strong>≈ {compactTokens(tokenEstimate.totalLow)}–{compactTokens(tokenEstimate.totalHigh)}</strong></div><p><span>输入约 {compactTokens(tokenEstimate.input)}</span><i /><span>输出约 {compactTokens(tokenEstimate.outputLow)}–{compactTokens(tokenEstimate.outputHigh)}</span></p></div></details>}
-          </div>
-
-          {publicMode && publicConfig?.available && <div className={`verification-flow compact-verification ${turnstileToken ? 'verified' : ''}`}><div><strong>{turnstileToken ? '验证完成' : '安全验证'}</strong><small>{turnstileToken ? '可以提交' : '免费服务需要验证'}</small></div><TurnstileWidget siteKey={publicConfig.turnstileSiteKey} resetKey={turnstileResetKey} onToken={handleTurnstileToken} onError={handleTurnstileError} /></div>}
-          {error && <div className="error-banner compact" role="alert"><AlertTriangle size={18} /><div><strong>{error}</strong></div><button onClick={errorAction.onClick}>{errorAction.label}</button><button className="error-close" onClick={() => setError('')} aria-label="关闭提示"><X size={16} /></button></div>}
-
-          <div className="submit-row">
-            <p className="cost-note"><LockKeyhole size={13} />{publicMode ? `每分钟 ${publicConfig?.minuteLimit ?? 10} 次 · 每天 ${publicConfig?.dailyLimit ?? 50} 次` : '用量取决于文本长度和输出范围'}</p>
-            {loading ? <button className="analyze-button stop" onClick={() => requestController.current?.abort()}><CircleStop size={18} />取消</button> : <button className="analyze-button" onClick={() => void analyze()}>{taskMode === 'correct' ? '检查' : taskMode === 'compare' ? '对比' : '分析'}<kbd>⌘↵</kbd></button>}
-          </div>
+          {error && <div className="error-banner compact" role="alert"><AlertTriangle size={18} /><div><strong>{error}</strong><span>{publicMode ? '可完成验证、缩短文本，或改用自备 Key。' : '可缩短文本，或检查模型连接设置。'}</span></div><button onClick={errorAction.onClick}>{errorAction.label}</button><button className="error-close" onClick={() => setError('')} aria-label="关闭提示"><X size={16} /></button></div>}
         </div>
+
+        <aside className="control-card">
+          <div className="card-heading compact-heading"><div><span className="step-number">02</span><div><h2>{taskMode === 'analyze' ? '选择分析视角' : taskMode === 'correct' ? '本次检查会关注' : '本次比较会关注'}</h2></div></div></div>
+          {taskMode === 'analyze' ? <><div className="preset-list">{(Object.entries(PRESETS) as Array<[Exclude<PresetId, 'custom'>, typeof PRESETS.quick]>).map(([id, item]) => <button className={analysis.preset === id ? 'active' : ''} key={id} onClick={() => selectPreset(id)}><span className="radio-mark" /><span><strong>{item.label}</strong><small>{item.description}</small></span>{id === 'standard' && <em>推荐</em>}</button>)}</div><button className={`custom-preset ${analysis.preset === 'custom' ? 'active' : ''}`} onClick={() => setAdvancedOpen(true)}><SlidersHorizontal size={18} /><span><strong>高级分析设置</strong><small>{analysis.preset === 'custom' ? '已自定义回答方式与内容' : '调整讲解方式、关注内容与重点'}</small></span><ChevronRight size={17} /></button></> : <div className="task-focus-card">{taskMode === 'correct' ? <><strong>准确 + 自然</strong><p>会区分错误与“虽正确但不够地道”的表达。</p></> : <><strong>逐项比较</strong><p>会说明两种表达在语义、语气和适用场景上的差别。</p></>}</div>}
+          <div className={`model-summary ${(publicMode && publicConfig?.available) || (!publicMode && apiKey) ? 'connected' : ''}`}><span className="status-dot" /><div><small>{publicMode ? '服务状态' : '模型状态'}</small><strong>{publicMode ? publicServiceStatus : apiKey ? '已就绪 · 可开始分析' : '尚未配置模型'}</strong></div></div>
+          {text.trim() ? <div className="token-estimate">
+            <div><span>本次 Token 预估</span>{text.trim() ? <strong>≈ {compactTokens(tokenEstimate.totalLow)}–{compactTokens(tokenEstimate.totalHigh)}</strong> : <strong>等待输入</strong>}</div>
+            <p><span>输入约 {compactTokens(tokenEstimate.input)}</span><i /> <span>输出约 {compactTokens(tokenEstimate.outputLow)}–{compactTokens(tokenEstimate.outputHigh)}</span></p>
+            <small>字符启发式估算；实际计费以模型 usage 为准</small>
+          </div> : <p className="token-empty-hint">输入文本后显示 Token 预估</p>}
+          {publicMode && publicConfig?.available && <div className={`verification-flow ${turnstileToken ? 'verified' : ''}`}><div><span>1</span><strong>完成安全验证</strong><small>{turnstileToken ? '验证完成' : '用于保护免费额度'}</small></div><div><span>2</span><strong>开始分析</strong><small>验证后即可发送请求</small></div><TurnstileWidget siteKey={publicConfig.turnstileSiteKey} resetKey={turnstileResetKey} onToken={handleTurnstileToken} onError={handleTurnstileError} /></div>}
+          {loading ? <button className="analyze-button stop" onClick={() => requestController.current?.abort()}><CircleStop size={20} />取消请求</button> : <button className="analyze-button" onClick={analyze}><WandSparkles size={21} />{taskMode === 'correct' ? '开始检查' : taskMode === 'compare' ? '开始比较' : '开始分析'}<span><ArrowRight size={18} /></span></button>}
+          <p className="cost-note"><LockKeyhole size={13} />{publicMode ? `每分钟 ${publicConfig?.minuteLimit ?? 10} 次 · 每天 ${publicConfig?.dailyLimit ?? 50} 次` : '长文本与深度分析会增加 API 消耗'}</p>
+        </aside>
       </section>
 
-      {loading && <section className="loading-state result-skeleton" aria-live="polite"><div className="loading-state-head"><div className="analysis-loader"><LoaderCircle className="spin" size={28} /></div><div className="loading-copy"><h3>{taskMode === 'correct' ? '检查中' : taskMode === 'compare' ? '对比中' : '分析中'}</h3><p>{publicMode ? '公共服务' : provider.baseUrl.replace(/^https?:\/\//, '').split('/')[0]}</p></div><time className="elapsed-time" aria-label={`已等待 ${elapsedSeconds} 秒`}>{elapsedSeconds}s</time></div><div className="skeleton-copy"><i /><i /><i /></div></section>}
+      {loading && <section className="loading-state result-skeleton" aria-live="polite"><div className="loading-state-head"><div className="analysis-loader"><LoaderCircle className="spin" size={28} /></div><div className="loading-copy"><h3>{taskMode === 'correct' ? '正在检查语法与表达自然度…' : taskMode === 'compare' ? '正在比较两种表达的差异…' : '正在辨认结构与语义关系…'}</h3><p>{publicMode ? '请求经 Cloudflare 安全代理发往 DeepSeek' : `请求直接发往 ${provider.baseUrl.replace(/^https?:\/\//, '').split('/')[0]}`}</p></div><time className="elapsed-time" aria-label={`已等待 ${elapsedSeconds} 秒`}>{elapsedSeconds}s</time></div><div className="skeleton-copy"><i /><i /><i /></div></section>}
 
       {taskMode === 'analyze' && result && <section className="source-panel"><div className="source-panel-label"><span>原文</span>{activeSegment && <small>正在定位：{activeSegment.text}</small>}</div><SourceHighlight text={text} active={activeSegment} direction={direction} /></section>}
       {result && isCorrectionResult(result) && <CorrectionResultView result={result} usage={lastUsage} />}
@@ -303,12 +290,13 @@ function App() {
     </main>
 
     <footer>
-      <nav className="footer-links" aria-label="页脚链接"><button onClick={() => setPrivacyDetailsOpen(true)}>隐私与安全</button><a href="https://github.com/AceYKN/lingualens" target="_blank" rel="noreferrer"><ExternalLink size={13} />GitHub</a></nav>
+      <span className="footer-love">Built with <Heart size={13} fill="currentColor" aria-hidden="true" /> for curious language learners.</span>
+      <nav className="footer-links" aria-label="Footer links"><button onClick={() => setPrivacyDetailsOpen(true)}>Privacy &amp; Security</button><a href="https://github.com/AceYKN/lingualens" target="_blank" rel="noreferrer"><ExternalLink size={13} />GitHub</a></nav>
       <span>LinguaLens · Open source</span>
     </footer>
     {notice && <div className="toast" role="status"><Check size={17} />{notice}</div>}
     <ProviderDrawer open={providerOpen} mode={connectionMode} publicConfig={publicConfig} publicQuota={publicQuota} config={provider} apiKey={apiKey} testing={testing} testResult={testResult} onClose={() => setProviderOpen(false)} onModeChange={changeConnectionMode} onConfigChange={updateProvider} onApiKeyChange={setApiKey} onTest={testConnection} onClearKey={() => { setApiKey(''); saveApiKey(''); setTestResult(null); setNotice('API Key 已清除') }} onClearAll={clearEverything} />
-    <AdvancedSettings open={advancedOpen} publicMode={publicMode} config={analysis} onClose={() => setAdvancedOpen(false)} onApply={(next) => { updateAnalysis(next); setAdvancedOpen(false); setNotice('输出设置已应用') }} />
+    <AdvancedSettings open={advancedOpen} publicMode={publicMode} config={analysis} onClose={() => setAdvancedOpen(false)} onApply={(next) => { updateAnalysis(next); setAdvancedOpen(false); setNotice('高级分析设置已应用') }} />
     <PrivacyDrawer open={privacyDetailsOpen} mode={connectionMode} onClose={() => setPrivacyDetailsOpen(false)} />
   </div>
 }

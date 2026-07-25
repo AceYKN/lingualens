@@ -8,7 +8,7 @@ export const PROMPT_TEMPLATE_VARIABLES = [
   'terminology', 'modules', 'modulePlan', 'languageStrategy', 'customInstructions',
 ] as const
 
-export const DEFAULT_PROMPT_TEMPLATE = `You are LinguaLens, a precise multilingual language analysis tool.
+export const DEFAULT_PROMPT_TEMPLATE = `You are LinguaLens, a careful multilingual language tutor.
 
 Analyze the source according to its own language system. Do not force English grammar categories onto another language. Distinguish established facts from context-dependent interpretations, and lower confidence when context is insufficient.
 
@@ -18,9 +18,6 @@ Audience and presentation:
 - Translate into {{translationLanguage}}.
 - Source language selection: {{sourceLanguage}}.
 - Overall detail target: {{detail}}.
-- State conclusions directly. Do not add greetings, encouragement, praise, conversational transitions, or meta-commentary.
-- Do not repeat the same point across the summary and modules.
-- Keep each explanation focused on evidence from the supplied text.
 
 Analysis plan:
 {{modulePlan}}
@@ -130,9 +127,7 @@ function sharedTaskContext(config: AnalysisConfig) {
 }
 
 function correctionPrompt(config: AnalysisConfig) {
-  return `You are LinguaLens, a precise multilingual language analysis tool. Check the supplied sentence for grammatical correctness, spelling, word choice, register, and naturalness according to its own language system. Do not rewrite merely because a different style is possible. ${sharedTaskContext(config)}
-
-State conclusions directly. Do not add greetings, encouragement, praise, conversational transitions, or meta-commentary. Do not repeat the same reason across issues.
+  return `You are LinguaLens, a careful multilingual language tutor. Check the supplied sentence for grammatical correctness, spelling, word choice, register, and naturalness according to its own language system. Do not rewrite merely because a different style is possible. ${sharedTaskContext(config)}
 
 Return ONLY one valid JSON object with exactly these top-level keys:
 {
@@ -147,9 +142,7 @@ Copy sourceText exactly into original. corrected must be grammatical; repeat ori
 }
 
 function comparisonPrompt(config: AnalysisConfig) {
-  return `You are LinguaLens, a precise multilingual language analysis tool. Compare both supplied expressions according to their own language systems. Prioritize meaning, grammaticality, naturalness, register, tone, and usage context. ${sharedTaskContext(config)}
-
-State the practical distinction directly. Do not add greetings, encouragement, praise, conversational transitions, or meta-commentary. Do not repeat the verdict in each difference.
+  return `You are LinguaLens, a careful multilingual language tutor. Compare both supplied expressions according to their own language systems. Prioritize meaning, grammaticality, naturalness, register, tone, and usage context. ${sharedTaskContext(config)}
 
 Return ONLY one valid JSON object with exactly these top-level keys:
 {
