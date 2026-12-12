@@ -39,8 +39,8 @@ export function loadSettings(): AppConfig {
 }
 
 export function saveSettings(config: AppConfig) {
-  const safe = structuredClone(config)
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(safe))
+  providerEndpoint(config.provider)
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(config))
 }
 
 export function loadSavedApiKey(provider: ProviderConfig): string {
@@ -73,8 +73,11 @@ export function initialSettings() {
   return config
 }
 
-export function hasLegacyKey() { return Boolean(localStorage.getItem(LEGACY_API_KEY)) }
-export function loadConnectionMode(): ConnectionMode { return localStorage.getItem(CONNECTION_MODE) === 'byok' ? 'byok' : 'public' }
+function readOptional(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+export function hasLegacyKey() { return Boolean(readOptional(LEGACY_API_KEY)) }
+export function loadConnectionMode(): ConnectionMode { return readOptional(CONNECTION_MODE) === 'byok' ? 'byok' : 'public' }
 export function saveConnectionMode(mode: ConnectionMode) { localStorage.setItem(CONNECTION_MODE, mode) }
 export function clearAllData() { localStorage.removeItem(SETTINGS_KEY); clearSavedApiKey(); localStorage.removeItem(CONNECTION_MODE) }
 export function parseImportedConfig(raw: string): AppConfig {

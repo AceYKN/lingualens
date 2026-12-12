@@ -16,6 +16,13 @@ export function providerEndpoint({ baseUrl, path }: Pick<ProviderConfig, 'baseUr
     throw new ProviderError('请检查接口地址。查询参数应填写在请求路径中。', 'validation')
   }
   const endpoint = new URL(base.origin + base.pathname.replace(/\/$/, '') + '/' + path.replace(/^\//, ''))
+  // URLSearchParams decodes names and iterates duplicate parameters too.
+  for (const name of endpoint.searchParams.keys()) {
+    const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (/^(?:(?:x|subscription|api|xapi|ocpapimsubscription)?key|.*token|.*secret|authorization|password|sig|signature|credential)$/.test(normalized)) {
+      throw new ProviderError('请求路径不能包含密钥或令牌，请使用单独的 API Key 输入框。', 'validation')
+    }
+  }
   return endpoint
 }
 

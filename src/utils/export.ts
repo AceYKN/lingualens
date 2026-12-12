@@ -1,3 +1,4 @@
+import { providerEndpoint } from '../providers/endpoint'
 import type { AnalysisResult } from '../types/analysis'
 import type { AppConfig } from '../types/config'
 
@@ -17,5 +18,8 @@ export function resultToMarkdown(result: AnalysisResult): string {
   return lines.join('\n')
 }
 
-export function exportConfig(config: AppConfig) { downloadFile('lingualens-config.json', JSON.stringify(config, null, 2), 'application/json') }
-
+export function exportConfig(config: AppConfig) {
+  providerEndpoint(config.provider)
+  const safe = { ...config, provider: { ...config.provider, rememberKey: false } }
+  downloadFile('lingualens-config.json', JSON.stringify(safe, null, 2), 'application/json')
+}

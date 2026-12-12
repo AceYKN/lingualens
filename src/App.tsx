@@ -6,7 +6,7 @@ import { PRESETS, applyPreset } from './analysis/presets'
 import { EXPLANATION_LANGUAGES, LANGUAGES, detectLanguageLocally, isRtlLanguage } from './analysis/languages'
 import { buildPrompt } from './analysis/prompt-builder'
 import { openAICompatibleProvider } from './providers/openai-compatible'
-import { friendlyError } from './providers/errors'
+import { friendlyError, ProviderError } from './providers/errors'
 import { clearAllData, clearSavedApiKey, defaultAppConfig, hasLegacyKey, initialSettings, loadConnectionMode, loadSavedApiKey, parseImportedConfig, sameEndpoint, saveApiKey, saveConnectionMode, saveSettings } from './storage/settings-storage'
 import { providerEndpoint } from './providers/endpoint'
 import { exportConfig } from './utils/export'
@@ -181,11 +181,33 @@ function App() {
     setActiveSegment(null)
   }
 
+  const tryLocalChange = (change: () => void, success?: string) => {
+    try {
+      change()
+      if (success) setNotice(success)
+      return true
+    } catch (error) {
+      setNotice(error instanceof ProviderError ? error.message : '操作未完成，请检查浏览器存储权限和剩余空间。')
+      return false
+    }
+  }
+
+  const persistConfig = () => tryLocalChange(() => saveSettings(appConfig), '非敏感配置已保存到浏览器')
+  const downloadConfig = () => tryLocalChange(() => exportConfig(appConfig))
+  const clearKey = () => {
+    cancelTest()
+    cancelAnalysis()
+    setApiKey('')
+    if (tryLocalChange(clearSavedApiKey, 'API Key 已清除')) {
+      setAppConfig((current) => ({ ...current, provider: { ...current.provider, rememberKey: false } }))
+    }
+  }
+
   const updateApiKey = (key: string) => {
     cancelTest()
     cancelAnalysis()
     setApiKey(key)
-    if (provider.rememberKey) saveApiKey(provider, key)
+    if (provider.rememberKey) tryLocalChange(() => saveApiKey(provider, key))
   }
 
   const updateProvider = (next: ProviderConfig) => {
@@ -196,7 +218,7 @@ function App() {
       setApiKey('')
       next = { ...next, rememberKey: false }
     } else if (provider.rememberKey !== next.rememberKey) {
-      saveApiKey(next, apiKey)
+      if (!tryLocalChange(() => saveApiKey(next, apiKey))) return
     }
     setAppConfig((current) => ({ ...current, provider: next }))
   }
@@ -208,7 +230,7 @@ function App() {
     if (mode === connectionMode) return
     cancelTest()
     cancelAnalysis()
-    setConnectionMode(mode); saveConnectionMode(mode); setError(''); resetVerification()
+    setConnectionMode(mode); tryLocalChange(() => saveConnectionMode(mode)); setError(''); resetVerification()
   }
   const handleTurnstileToken = useCallback((token: string) => setTurnstileToken(token), [])
   const handleTurnstileError = useCallback((message: string) => setError(message), [])
@@ -276,7 +298,8 @@ function App() {
     cancelTest()
     resetVerification()
     setPublicQuota(null)
-    clearAllData(); setAppConfig(defaultAppConfig()); setApiKey(''); setConnectionMode('public'); setText(''); setComparisonText(''); setTaskMode('analyze'); setProviderOpen(false); setNotice('本地应用数据已清除')
+    tryLocalChange(clearAllData, '本地应用数据已清除')
+    setAppConfig(defaultAppConfig()); setApiKey(''); setConnectionMode('public'); setText(''); setComparisonText(''); setTaskMode('analyze'); setProviderOpen(false)
   }
 
   const handleImport = (file?: File) => {
@@ -325,8 +348,8 @@ function App() {
         <details className="config-menu mobile-hide">
           <summary className="nav-button"><Settings2 size={16} />配置</summary>
           <div className="config-menu-panel">
-            <button onClick={() => { saveSettings(appConfig); setNotice('非敏感配置已保存到浏览器') }}><Check size={16} />保存配置</button>
-            <button onClick={() => exportConfig(appConfig)}><Download size={16} />导出配置</button>
+            <button onClick={persistConfig}><Check size={16} />保存配置</button>
+            <button onClick={downloadConfig}><Download size={16} />导出配置</button>
             <button onClick={() => importRef.current?.click()}><FileUp size={16} />导入配置</button>
           </div>
         </details>
@@ -335,7 +358,7 @@ function App() {
           <button ref={mobileMenuButtonRef} className="icon-button" onClick={() => setMobileMenuOpen((open) => !open)} aria-label={mobileMenuOpen ? '关闭应用菜单' : '打开应用菜单'} aria-expanded={mobileMenuOpen} aria-controls="mobile-app-menu"><Menu size={20} /></button>
           {mobileMenuOpen && <div className="mobile-menu-panel" id="mobile-app-menu" role="menu">
             <section><span>模型连接</span><button role="menuitem" onClick={() => { setProviderOpen(true); setMobileMenuOpen(false) }}><Settings2 size={16} />服务与模型</button></section>
-            <section><span>配置</span><button role="menuitem" onClick={() => { saveSettings(appConfig); setNotice('非敏感配置已保存到浏览器'); setMobileMenuOpen(false) }}><Check size={16} />保存配置</button><button role="menuitem" onClick={() => { exportConfig(appConfig); setMobileMenuOpen(false) }}><Download size={16} />导出配置</button><button role="menuitem" onClick={() => { importRef.current?.click(); setMobileMenuOpen(false) }}><FileUp size={16} />导入配置</button></section>
+            <section><span>配置</span><button role="menuitem" onClick={() => { persistConfig(); setMobileMenuOpen(false) }}><Check size={16} />保存配置</button><button role="menuitem" onClick={() => { downloadConfig(); setMobileMenuOpen(false) }}><Download size={16} />导出配置</button><button role="menuitem" onClick={() => { importRef.current?.click(); setMobileMenuOpen(false) }}><FileUp size={16} />导入配置</button></section>
           </div>}
         </div>
         <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => { handleImport(e.target.files?.[0]); e.target.value = '' }} />
@@ -389,7 +412,7 @@ function App() {
       <span>LinguaLens</span>
     </footer>
     {notice && <div className="toast" role="status"><Check size={17} />{notice}</div>}
-    <ProviderDrawer open={providerOpen} mode={connectionMode} publicConfig={publicConfig} publicQuota={publicQuota} config={provider} apiKey={apiKey} testing={testing} testResult={testResult} onClose={() => setProviderOpen(false)} onModeChange={changeConnectionMode} onConfigChange={updateProvider} onApiKeyChange={updateApiKey} onTest={testConnection} onClearKey={() => { updateApiKey(''); clearSavedApiKey(); setNotice('API Key 已清除') }} onClearAll={clearEverything} />
+    <ProviderDrawer open={providerOpen} mode={connectionMode} publicConfig={publicConfig} publicQuota={publicQuota} config={provider} apiKey={apiKey} testing={testing} testResult={testResult} onClose={() => setProviderOpen(false)} onModeChange={changeConnectionMode} onConfigChange={updateProvider} onApiKeyChange={updateApiKey} onTest={testConnection} onClearKey={clearKey} onClearAll={clearEverything} />
     <AdvancedSettings open={advancedOpen} publicMode={publicMode} config={analysis} onClose={() => setAdvancedOpen(false)} onApply={(next) => { updateAnalysis(next); setAdvancedOpen(false); setNotice('高级分析设置已应用') }} />
     <PrivacyDrawer open={privacyDetailsOpen} mode={connectionMode} onClose={() => setPrivacyDetailsOpen(false)} />
   </div>
