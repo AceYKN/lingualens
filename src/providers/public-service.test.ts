@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ANALYSIS } from '../analysis/presets'
-import { analyzeWithPublicService, toPublicAnalysisOptions } from './public-service'
+import { loadPublicServiceConfig, analyzeWithPublicService, toPublicAnalysisOptions } from './public-service'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('public service request serialization', () => {
   it.each(['analyze', 'correct', 'compare'] as const)('sends B only in comparison mode (%s)', async (mode) => {
-    const fetchMock = vi.fn(async (_url: string, _options: RequestInit) => Response.json({ result: {} }))
+    const fetchMock = vi.fn(async (_url: string, _options: RequestInit) => Response.json({
+      result: {}, quota: { minuteRemaining: 9, dailyRemaining: 49 },
+    }))
     vi.stubGlobal('fetch', fetchMock)
     await analyzeWithPublicService('A', DEFAULT_ANALYSIS, 'token', { mode, comparisonText: 'B' })
     const body = JSON.parse(String(fetchMock.mock.calls[0][1].body))
@@ -52,5 +54,28 @@ describe('public service request serialization', () => {
 
     expect(fetchMock).toHaveBeenCalledOnce()
     expect(response.result).toMatchObject({ summary: { meaning: '测试' } })
+  })
+})
+
+describe('public endpoint failures', () => {
+  it.each(['<html>fallback</html>', 'null', '{}', '{"available":true}'])('rejects an unusable config response: %s', async (body) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)))
+    await expect(loadPublicServiceConfig()).rejects.toMatchObject({ code: 'invalid_public_response' })
+  })
+
+  it('keeps a valid unavailable status and its explanation', async () => {
+    const config = { available: false, model: 'model', turnstileSiteKey: '', inputLimit: 500, maxOutputTokens: 4096, minuteLimit: 10, dailyLimit: 50, message: 'Offline' }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(config)))
+    await expect(loadPublicServiceConfig()).resolves.toEqual(config)
+  })
+
+  it('preserves structured server failures and the HTTP status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { code: 'rate_limit', message: 'Later' } }, { status: 429 })))
+    await expect(loadPublicServiceConfig()).rejects.toMatchObject({ code: 'rate_limit', status: 429, message: 'Later' })
+  })
+
+  it('reports invalid analysis payloads instead of reading result on null', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('not json')))
+    await expect(analyzeWithPublicService('Test', DEFAULT_ANALYSIS, 'example')).rejects.toMatchObject({ code: 'invalid_public_response' })
   })
 })
