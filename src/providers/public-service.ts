@@ -55,7 +55,10 @@ export async function analyzeWithPublicService(
       method: 'POST',
       signal,
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ text, analysis: toPublicAnalysisOptions(analysis), turnstileToken, ...task }),
+      body: JSON.stringify({
+        text, analysis: toPublicAnalysisOptions(analysis), turnstileToken, mode: task.mode,
+        comparisonText: task.mode === 'compare' ? task.comparisonText : undefined,
+      }),
     })
     const data = await jsonOrThrow(response) as unknown as PublicAnalysisResponse
     const raw = JSON.stringify(data.result)

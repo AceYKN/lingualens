@@ -5,6 +5,16 @@ import { analyzeWithPublicService, toPublicAnalysisOptions } from './public-serv
 afterEach(() => vi.unstubAllGlobals())
 
 describe('public service request serialization', () => {
+  it.each(['analyze', 'correct', 'compare'] as const)('sends B only in comparison mode (%s)', async (mode) => {
+    const fetchMock = vi.fn(async (_url: string, _options: RequestInit) => Response.json({ result: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    await analyzeWithPublicService('A', DEFAULT_ANALYSIS, 'token', { mode, comparisonText: 'B' })
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1].body))
+    expect(body.mode).toBe(mode)
+    if (mode === 'compare') expect(body.comparisonText).toBe('B')
+    else expect(body).not.toHaveProperty('comparisonText')
+  })
+
   it('removes private-mode configuration fields from the public request', () => {
     const serialized = toPublicAnalysisOptions(DEFAULT_ANALYSIS)
 

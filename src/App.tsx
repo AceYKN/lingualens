@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowRight, Check, ChevronRight, CircleStop, Download, ExternalLink, FileUp, Heart, Languages, LoaderCircle, LockKeyhole, Menu, Settings2, SlidersHorizontal, Sparkles, WandSparkles, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ChevronRight, CircleStop, Download, ExternalLink, FileUp, Languages, LoaderCircle, LockKeyhole, Menu, Settings2, SlidersHorizontal, X } from 'lucide-react'
 import { isComparisonResult, isCorrectionResult, type Segment, type TaskMode, type TaskResult, type TestResult, type TokenUsage } from './types/analysis'
 import type { AnalysisConfig, AppConfig, PresetId, ProviderConfig } from './types/config'
 import { PRESETS, applyPreset } from './analysis/presets'
@@ -7,7 +7,8 @@ import { EXPLANATION_LANGUAGES, LANGUAGES, detectLanguageLocally, isRtlLanguage 
 import { buildPrompt } from './analysis/prompt-builder'
 import { openAICompatibleProvider } from './providers/openai-compatible'
 import { friendlyError } from './providers/errors'
-import { clearAllData, defaultAppConfig, loadConnectionMode, loadSavedApiKey, loadSettings, parseImportedConfig, saveApiKey, saveConnectionMode, saveSettings } from './storage/settings-storage'
+import { clearAllData, clearSavedApiKey, defaultAppConfig, hasLegacyKey, initialSettings, loadConnectionMode, loadSavedApiKey, parseImportedConfig, sameEndpoint, saveApiKey, saveConnectionMode, saveSettings } from './storage/settings-storage'
+import { providerEndpoint } from './providers/endpoint'
 import { exportConfig } from './utils/export'
 import { ProviderDrawer } from './components/ProviderDrawer'
 import { AdvancedSettings } from './components/AdvancedSettings'
@@ -43,16 +44,14 @@ function validProvider(config: ProviderConfig, apiKey: string) {
   if (!apiKey.trim()) return '请先在模型设置中输入 API Key。'
   if (!config.model.trim()) return '请填写模型名称。'
   try {
-    const url = new URL(config.baseUrl)
-    const local = ['localhost', '127.0.0.1'].includes(url.hostname)
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return '出于安全考虑，只允许 HTTPS 接口；本地开发可使用 localhost。'
-  } catch { return 'API Base URL 格式不正确。' }
+    providerEndpoint(config)
+  } catch (error) { return friendlyError(error).message }
   return null
 }
 
 function App() {
-  const [appConfig, setAppConfig] = useState<AppConfig>(() => loadSettings())
-  const [apiKey, setApiKey] = useState(() => loadSavedApiKey())
+  const [appConfig, setAppConfig] = useState<AppConfig>(initialSettings)
+  const [apiKey, setApiKey] = useState(() => loadSavedApiKey(appConfig.provider))
   const [connectionMode, setConnectionMode] = useState<ConnectionMode>(() => loadConnectionMode())
   const [publicConfig, setPublicConfig] = useState<PublicServiceConfig | null>(null)
   const [publicQuota, setPublicQuota] = useState<PublicQuota | null>(null)
@@ -74,11 +73,13 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(() => hasLegacyKey() ? '旧版 Key 未绑定接口，请核对地址后重新输入。' : '')
   const importRef = useRef<HTMLInputElement>(null)
   const mobileMenuRef = useRef<HTMLDivElement>(null)
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
   const requestController = useRef<AbortController | null>(null)
+  const testController = useRef<AbortController | null>(null)
+  const importReader = useRef<FileReader | null>(null)
   const analysis = appConfig.analysis
   const provider = appConfig.provider
   const detectedLanguage = useMemo(() => detectLanguageLocally(text), [text])
@@ -93,25 +94,31 @@ function App() {
     () => estimateAnalysisTokens(text.trim(), effectiveAnalysis, outputLimit, taskMode, comparisonText.trim()),
     [text, effectiveAnalysis, outputLimit, taskMode, comparisonText],
   )
+  const actionLabel = taskMode === 'correct' ? '开始检查' : taskMode === 'compare' ? '开始对比' : '开始分析'
   const publicServiceStatus = !publicConfig
     ? '正在检查服务状态…'
     : publicConfig.available
-      ? '已就绪 · 免费额度可用'
+      ? '公共服务可用'
       : '暂不可用 · 请使用自备 Key'
 
   useEffect(() => {
     const controller = new AbortController()
-    loadPublicServiceConfig(controller.signal).then(setPublicConfig).catch(() => setPublicConfig({
-      available: false, model: 'deepseek-v4-flash', turnstileSiteKey: '', inputLimit: PUBLIC_INPUT_LIMIT,
-      maxOutputTokens: 16000, minuteLimit: 10, dailyLimit: 50, message: '无法连接公共服务接口，请使用自备 Key 模式。',
-    }))
-    return () => controller.abort()
+    loadPublicServiceConfig(controller.signal).then((config) => {
+      if (!controller.signal.aborted) setPublicConfig(config)
+    }).catch(() => {
+      if (controller.signal.aborted) return
+      setPublicConfig({
+        available: false, model: 'deepseek-v4-flash', turnstileSiteKey: '', inputLimit: PUBLIC_INPUT_LIMIT,
+        maxOutputTokens: 16000, minuteLimit: 10, dailyLimit: 50, message: '无法连接公共服务接口，请使用自备 Key 模式。',
+      })
+    })
+    return () => {
+      controller.abort()
+      requestController.current?.abort()
+      testController.current?.abort()
+      importReader.current?.abort()
+    }
   }, [])
-
-  useEffect(() => {
-    if (provider.rememberKey) saveApiKey(apiKey)
-    else saveApiKey('')
-  }, [apiKey, provider.rememberKey])
 
   useEffect(() => {
     if (!notice) return
@@ -145,10 +152,63 @@ function App() {
     }
   }, [mobileMenuOpen])
 
-  const updateProvider = (next: ProviderConfig) => setAppConfig((current) => ({ ...current, provider: next }))
-  const updateAnalysis = (next: AnalysisConfig) => setAppConfig((current) => ({ ...current, analysis: next }))
+  const cancelTest = () => {
+    testController.current?.abort()
+    testController.current = null
+    setTesting(false)
+    setTestResult(null)
+  }
+
+  const resetVerification = () => {
+    setTurnstileToken('')
+    setTurnstileResetKey((value) => value + 1)
+  }
+
+  const cancelAnalysis = () => {
+    if (!requestController.current) return
+    requestController.current.abort()
+    requestController.current = null
+    setLoading(false)
+    if (publicMode) resetVerification()
+  }
+
+  const resetOutput = () => {
+    cancelAnalysis()
+    setError('')
+    setResult(null)
+    setResultModules(null)
+    setLastUsage(undefined)
+    setActiveSegment(null)
+  }
+
+  const updateApiKey = (key: string) => {
+    cancelTest()
+    cancelAnalysis()
+    setApiKey(key)
+    if (provider.rememberKey) saveApiKey(provider, key)
+  }
+
+  const updateProvider = (next: ProviderConfig) => {
+    cancelTest()
+    cancelAnalysis()
+    if (!sameEndpoint(provider, next)) {
+      if (apiKey) setNotice('接口已更改，请重新输入 API Key。')
+      setApiKey('')
+      next = { ...next, rememberKey: false }
+    } else if (provider.rememberKey !== next.rememberKey) {
+      saveApiKey(next, apiKey)
+    }
+    setAppConfig((current) => ({ ...current, provider: next }))
+  }
+  const updateAnalysis = (next: AnalysisConfig) => {
+    cancelAnalysis()
+    setAppConfig((current) => ({ ...current, analysis: next }))
+  }
   const changeConnectionMode = (mode: ConnectionMode) => {
-    setConnectionMode(mode); saveConnectionMode(mode); setError(''); setTurnstileToken(''); setTurnstileResetKey((value) => value + 1)
+    if (mode === connectionMode) return
+    cancelTest()
+    cancelAnalysis()
+    setConnectionMode(mode); saveConnectionMode(mode); setError(''); resetVerification()
   }
   const handleTurnstileToken = useCallback((token: string) => setTurnstileToken(token), [])
   const handleTurnstileError = useCallback((message: string) => setError(message), [])
@@ -158,15 +218,19 @@ function App() {
     if (invalid) { setTestResult({ ok: false, message: invalid, code: 'validation' }); return }
     setTesting(true); setTestResult(null)
     const controller = new AbortController()
+    testController.current = controller
     const outcome = await openAICompatibleProvider.testConnection(provider, apiKey, controller.signal)
+    if (controller.signal.aborted) return
+    testController.current = null
     setTestResult(outcome); setTesting(false)
   }
 
   const analyze = async () => {
+    if (requestController.current) return
     const trimmed = text.trim()
     if (!trimmed) { setError(taskMode === 'correct' ? '请输入需要检查的句子。' : '请输入需要分析的句子或短文本。'); return }
     if (trimmed.length > inputLimit) { setError(`文本超过 ${inputLimit.toLocaleString()} 字符限制，请缩短后重试。`); return }
-    const trimmedComparison = comparisonText.trim()
+    const trimmedComparison = taskMode === 'compare' ? comparisonText.trim() : ''
     if (taskMode === 'compare' && !trimmedComparison) { setError('请填写要比较的另一种表达。'); return }
     if (taskMode === 'compare' && trimmedComparison.length > inputLimit) { setError(`比较表达超过 ${inputLimit.toLocaleString()} 字符限制，请缩短后重试。`); return }
     if (publicMode) {
@@ -176,43 +240,74 @@ function App() {
       const invalid = validProvider(provider, apiKey)
       if (invalid) { setError(invalid); setProviderOpen(true); return }
     }
-    setError(''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null); setElapsedSeconds(0); setLoading(true)
+    resetOutput()
+    setElapsedSeconds(0)
+    setLoading(true)
     const controller = new AbortController(); requestController.current = controller
     try {
       if (publicMode) {
         const response = await analyzeWithPublicService(trimmed, effectiveAnalysis, turnstileToken, { mode: taskMode, comparisonText: trimmedComparison || undefined }, controller.signal)
+        if (controller.signal.aborted) return
         setResult(response.result); setResultModules(taskMode === 'analyze' ? { ...effectiveAnalysis.modules } : null); setLastUsage(response.usage); setPublicQuota(response.quota)
       } else {
         const response = await openAICompatibleProvider.analyze({ text: trimmed, prompt: buildPrompt(trimmed, effectiveAnalysis, taskMode), mode: taskMode, comparisonText: trimmedComparison || undefined }, provider, apiKey, controller.signal)
+        if (controller.signal.aborted) return
         setResult(response.result); setResultModules(taskMode === 'analyze' ? { ...effectiveAnalysis.modules } : null); setLastUsage(response.usage)
       }
     } catch (caught) {
+      if (controller.signal.aborted) return
       const parsed = friendlyError(caught)
       if (parsed.code === 'aborted') setNotice('请求已取消')
       else setError(parsed.message)
     }
     finally {
-      if (publicMode) { setTurnstileToken(''); setTurnstileResetKey((value) => value + 1) }
-      setLoading(false); requestController.current = null
+      if (requestController.current === controller) {
+        if (publicMode) resetVerification()
+        setLoading(false)
+        requestController.current = null
+      }
     }
   }
 
   const clearEverything = () => {
     if (!window.confirm('确定清除 API Key、已保存配置及当前页面数据吗？')) return
-    clearAllData(); setAppConfig(defaultAppConfig()); setApiKey(''); setConnectionMode('public'); setText(''); setComparisonText(''); setTaskMode('analyze'); setResult(null); setResultModules(null); setLastUsage(undefined); setTestResult(null); setProviderOpen(false); setNotice('本地应用数据已清除')
+    importReader.current?.abort()
+    resetOutput()
+    cancelTest()
+    resetVerification()
+    setPublicQuota(null)
+    clearAllData(); setAppConfig(defaultAppConfig()); setApiKey(''); setConnectionMode('public'); setText(''); setComparisonText(''); setTaskMode('analyze'); setProviderOpen(false); setNotice('本地应用数据已清除')
   }
 
   const handleImport = (file?: File) => {
     if (!file) return
+    importReader.current?.abort()
     const reader = new FileReader()
-    reader.onload = () => { try { const imported = parseImportedConfig(String(reader.result)); setAppConfig(imported); setNotice('配置已导入（不含 API Key）') } catch { setError('配置文件结构无效，已拒绝导入。') } }
+    importReader.current = reader
+    reader.onerror = () => setError('无法读取配置文件。')
+    reader.onload = () => {
+      try {
+        const imported = parseImportedConfig(String(reader.result))
+        resetOutput()
+        cancelTest()
+        setApiKey('')
+        setAppConfig(imported)
+        setNotice('配置已导入。请核对接口地址后重新输入 API Key。')
+      } catch { setError('配置或接口地址无效，未导入。') }
+    }
     reader.readAsText(file)
+  }
+
+  const changeTaskMode = (mode: TaskMode) => {
+    if (mode === taskMode) return
+    resetOutput()
+    setTaskMode(mode)
   }
 
   const selectPreset = (preset: PresetId) => updateAnalysis(applyPreset(analysis, preset))
   const sourceLabel = LANGUAGES.find(([code]) => code === detectedLanguage)?.[1] ?? '未知'
   const errorAction = error.includes('安全验证')
-    ? { label: '前往验证', onClick: () => document.querySelector('.verification-flow')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+    ? { label: '前往验证', onClick: () => document.querySelector('.verification-flow')?.scrollIntoView({ block: 'center' }) }
     : error.includes('比较')
       ? { label: '编辑表达 B', onClick: () => document.querySelector<HTMLTextAreaElement>('.comparison-input')?.focus() }
       : error.includes('请输入')
@@ -243,46 +338,46 @@ function App() {
             <section><span>配置</span><button role="menuitem" onClick={() => { saveSettings(appConfig); setNotice('非敏感配置已保存到浏览器'); setMobileMenuOpen(false) }}><Check size={16} />保存配置</button><button role="menuitem" onClick={() => { exportConfig(appConfig); setMobileMenuOpen(false) }}><Download size={16} />导出配置</button><button role="menuitem" onClick={() => { importRef.current?.click(); setMobileMenuOpen(false) }}><FileUp size={16} />导入配置</button></section>
           </div>}
         </div>
-        <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => handleImport(e.target.files?.[0])} />
+        <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => { handleImport(e.target.files?.[0]); e.target.value = '' }} />
       </nav>
     </header>
 
     <main id="top">
-      <section className="intro-bar"><h1>读懂一句话，<em>从结构开始。</em></h1></section>
+      <h1 className="page-title">多语言句子分析、纠错与对比</h1>
 
       <section className="workspace-grid">
         <div className="composer-card">
-          <div className="card-heading"><div><span className="step-number">01</span><div><h2>{taskMode === 'analyze' ? '输入你想读懂的句子' : taskMode === 'correct' ? '输入你想检查的句子' : '输入两种想比较的表达'}</h2></div></div><span className="char-count">{taskMode === 'compare' ? `A ${text.length.toLocaleString()} · B ${comparisonText.length.toLocaleString()} / ${inputLimit.toLocaleString()}` : `${text.length.toLocaleString()} / ${inputLimit.toLocaleString()}`}</span></div>
-          <div className="task-mode-tabs" role="tablist" aria-label="任务模式"><button className={taskMode === 'analyze' ? 'active' : ''} onClick={() => { setTaskMode('analyze'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'analyze'}>理解句子</button><button className={taskMode === 'correct' ? 'active' : ''} onClick={() => { setTaskMode('correct'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'correct'}>检查纠错</button><button className={taskMode === 'compare' ? 'active' : ''} onClick={() => { setTaskMode('compare'); setResult(null); setResultModules(null) }} role="tab" aria-selected={taskMode === 'compare'}>比较表达</button></div>
-          <textarea className="sentence-input" dir={direction} value={text} onChange={(e) => { setText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }} maxLength={inputLimit + 1000} placeholder={taskMode === 'correct' ? '输入你自己写的句子…' : taskMode === 'compare' ? '表达 A…' : '粘贴或输入任意语言的句子…'} aria-label={taskMode === 'compare' ? '表达 A' : '待处理文本'} />
-          {taskMode === 'compare' && <textarea className="sentence-input comparison-input" dir={comparisonDirection} value={comparisonText} onChange={(e) => { setComparisonText(e.target.value); setError(''); setResult(null); setResultModules(null); setLastUsage(undefined) }} maxLength={inputLimit + 1000} placeholder="表达 B…" aria-label="表达 B" />}
-          <div className="sample-row"><span>试试：</span>{(taskMode === 'correct' ? correctionSamples : taskMode === 'compare' ? comparisonSamples : samples).map((sample) => <button key={sample.label} onClick={() => { setText(sample.text); setComparisonText('comparisonText' in sample && typeof sample.comparisonText === 'string' ? sample.comparisonText : ''); setResult(null); setResultModules(null); setLastUsage(undefined); setActiveSegment(null) }}>{sample.label}<ChevronRight size={13} /></button>)}</div>
+          <div className="card-heading"><div><span className="step-number">01</span><div><h2>{taskMode === 'compare' ? '输入两种表达' : '输入原文'}</h2></div></div><span className="char-count">{taskMode === 'compare' ? `A ${text.length.toLocaleString()} · B ${comparisonText.length.toLocaleString()} / ${inputLimit.toLocaleString()}` : `${text.length.toLocaleString()} / ${inputLimit.toLocaleString()}`}</span></div>
+          <div className="task-mode-tabs" data-mode={taskMode} role="tablist" aria-label="任务模式"><button className={taskMode === 'analyze' ? 'active' : ''} onClick={() => changeTaskMode('analyze')} role="tab" aria-selected={taskMode === 'analyze'}>句子分析</button><button className={taskMode === 'correct' ? 'active' : ''} onClick={() => changeTaskMode('correct')} role="tab" aria-selected={taskMode === 'correct'}>句子纠错</button><button className={taskMode === 'compare' ? 'active' : ''} onClick={() => changeTaskMode('compare')} role="tab" aria-selected={taskMode === 'compare'}>表达对比</button></div>
+          <textarea className="sentence-input" dir={direction} value={text} onChange={(e) => { resetOutput(); setText(e.target.value) }} maxLength={inputLimit + 1000} placeholder={taskMode === 'correct' ? '输入要检查的句子' : taskMode === 'compare' ? '表达 A…' : '输入或粘贴句子、短文'} aria-label={taskMode === 'compare' ? '表达 A' : '待处理文本'} />
+          {taskMode === 'compare' && <textarea className="sentence-input comparison-input" dir={comparisonDirection} value={comparisonText} onChange={(e) => { resetOutput(); setComparisonText(e.target.value) }} maxLength={inputLimit + 1000} placeholder="表达 B…" aria-label="表达 B" />}
+          <div className="sample-row"><span>示例</span>{(taskMode === 'correct' ? correctionSamples : taskMode === 'compare' ? comparisonSamples : samples).map((sample) => <button key={sample.label} onClick={() => { resetOutput(); setText(sample.text); setComparisonText('comparisonText' in sample && typeof sample.comparisonText === 'string' ? sample.comparisonText : '') }}>{sample.label}<ChevronRight size={13} /></button>)}</div>
           <div className="language-controls">
-            <label className="field"><span>原文语言</span><select value={analysis.sourceLanguage} onChange={(e) => updateAnalysis({ ...analysis, sourceLanguage: e.target.value })}>{LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select>{analysis.sourceLanguage === 'auto' && text && <small className="detection"><Sparkles size={12} />本地初步识别：{sourceLabel}（可手动修正）</small>}</label>
+            <label className="field"><span>原文语言</span><select value={analysis.sourceLanguage} onChange={(e) => updateAnalysis({ ...analysis, sourceLanguage: e.target.value })}>{LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select>{analysis.sourceLanguage === 'auto' && text.trim() && <small className="detection">{detectedLanguage === 'auto' ? '暂未识别出语言，可手动选择' : `本地识别为${sourceLabel}`}</small>}</label>
             <span className="language-arrow"><ArrowRight size={18} /></span>
             <label className="field"><span>解释与翻译语言</span><select value={analysis.explanationLanguage} onChange={(e) => updateAnalysis({ ...analysis, explanationLanguage: e.target.value, translationLanguage: e.target.value })}>{EXPLANATION_LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}</select></label>
           </div>
-          {error && <div className="error-banner compact" role="alert"><AlertTriangle size={18} /><div><strong>{error}</strong><span>{publicMode ? '可完成验证、缩短文本，或改用自备 Key。' : '可缩短文本，或检查模型连接设置。'}</span></div><button onClick={errorAction.onClick}>{errorAction.label}</button><button className="error-close" onClick={() => setError('')} aria-label="关闭提示"><X size={16} /></button></div>}
+          {error && <div className="error-banner compact" role="alert"><AlertTriangle size={18} /><div><strong>{error}</strong></div><button onClick={errorAction.onClick}>{errorAction.label}</button><button className="error-close" onClick={() => setError('')} aria-label="关闭提示"><X size={16} /></button></div>}
         </div>
 
         <aside className="control-card">
-          <div className="card-heading compact-heading"><div><span className="step-number">02</span><div><h2>{taskMode === 'analyze' ? '选择分析视角' : taskMode === 'correct' ? '本次检查会关注' : '本次比较会关注'}</h2></div></div></div>
-          {taskMode === 'analyze' ? <><div className="preset-list">{(Object.entries(PRESETS) as Array<[Exclude<PresetId, 'custom'>, typeof PRESETS.quick]>).map(([id, item]) => <button className={analysis.preset === id ? 'active' : ''} key={id} onClick={() => selectPreset(id)}><span className="radio-mark" /><span><strong>{item.label}</strong><small>{item.description}</small></span>{id === 'standard' && <em>推荐</em>}</button>)}</div><button className={`custom-preset ${analysis.preset === 'custom' ? 'active' : ''}`} onClick={() => setAdvancedOpen(true)}><SlidersHorizontal size={18} /><span><strong>高级分析设置</strong><small>{analysis.preset === 'custom' ? '已自定义回答方式与内容' : '调整讲解方式、关注内容与重点'}</small></span><ChevronRight size={17} /></button></> : <div className="task-focus-card">{taskMode === 'correct' ? <><strong>准确 + 自然</strong><p>会区分错误与“虽正确但不够地道”的表达。</p></> : <><strong>逐项比较</strong><p>会说明两种表达在语义、语气和适用场景上的差别。</p></>}</div>}
-          <div className={`model-summary ${(publicMode && publicConfig?.available) || (!publicMode && apiKey) ? 'connected' : ''}`}><span className="status-dot" /><div><small>{publicMode ? '服务状态' : '模型状态'}</small><strong>{publicMode ? publicServiceStatus : apiKey ? '已就绪 · 可开始分析' : '尚未配置模型'}</strong></div></div>
+          <div className="card-heading compact-heading"><div><span className="step-number">02</span><div><h2>{taskMode === 'analyze' ? '分析范围' : taskMode === 'correct' ? '检查范围' : '对比内容'}</h2></div></div></div>
+          {taskMode === 'analyze' ? <><div className="preset-list">{(Object.entries(PRESETS) as Array<[Exclude<PresetId, 'custom'>, typeof PRESETS.quick]>).map(([id, item]) => <button className={analysis.preset === id ? 'active' : ''} key={id} onClick={() => selectPreset(id)}><span className="radio-mark" /><span><strong>{item.label}</strong><small>{item.description}</small></span></button>)}</div><button className={`custom-preset ${analysis.preset === 'custom' ? 'active' : ''}`} onClick={() => setAdvancedOpen(true)}><SlidersHorizontal size={18} /><span><strong>高级分析设置</strong><small>{analysis.preset === 'custom' ? '已使用自定义设置' : '选择分析项目，调整详细程度'}</small></span><ChevronRight size={17} /></button></> : <div className="task-focus-card" key={taskMode}>{taskMode === 'correct' ? <><strong>语法、拼写、用词和语域</strong><p>其他可用的说法会单独列出。</p></> : <><strong>含义、语气和用法</strong><p>比较 A 和 B 分别适合什么场合。</p></>}</div>}
+          <div className={`model-summary ${(publicMode && publicConfig?.available) || (!publicMode && apiKey) ? 'connected' : ''}`}><span className="status-dot" /><div><small>{publicMode ? '服务状态' : '模型状态'}</small><strong>{publicMode ? publicServiceStatus : apiKey ? '已填写 API Key' : '尚未配置模型'}</strong></div></div>
           {text.trim() ? <div className="token-estimate">
             <div><span>本次 Token 预估</span>{text.trim() ? <strong>≈ {compactTokens(tokenEstimate.totalLow)}–{compactTokens(tokenEstimate.totalHigh)}</strong> : <strong>等待输入</strong>}</div>
             <p><span>输入约 {compactTokens(tokenEstimate.input)}</span><i /> <span>输出约 {compactTokens(tokenEstimate.outputLow)}–{compactTokens(tokenEstimate.outputHigh)}</span></p>
-            <small>字符启发式估算；实际计费以模型 usage 为准</small>
+            <small>按字符数估算，实际用量以服务商记录为准。</small>
           </div> : <p className="token-empty-hint">输入文本后显示 Token 预估</p>}
-          {publicMode && publicConfig?.available && <div className={`verification-flow ${turnstileToken ? 'verified' : ''}`}><div><span>1</span><strong>完成安全验证</strong><small>{turnstileToken ? '验证完成' : '用于保护免费额度'}</small></div><div><span>2</span><strong>开始分析</strong><small>验证后即可发送请求</small></div><TurnstileWidget siteKey={publicConfig.turnstileSiteKey} resetKey={turnstileResetKey} onToken={handleTurnstileToken} onError={handleTurnstileError} /></div>}
-          {loading ? <button className="analyze-button stop" onClick={() => requestController.current?.abort()}><CircleStop size={20} />取消请求</button> : <button className="analyze-button" onClick={analyze}><WandSparkles size={21} />{taskMode === 'correct' ? '开始检查' : taskMode === 'compare' ? '开始比较' : '开始分析'}<span><ArrowRight size={18} /></span></button>}
-          <p className="cost-note"><LockKeyhole size={13} />{publicMode ? `每分钟 ${publicConfig?.minuteLimit ?? 10} 次 · 每天 ${publicConfig?.dailyLimit ?? 50} 次` : '长文本与深度分析会增加 API 消耗'}</p>
+          {publicMode && publicConfig?.available && <div className={`verification-flow ${turnstileToken ? 'verified' : ''}`}><div><span>1</span><strong>安全验证</strong><small>{turnstileToken ? '验证完成' : '用于保护免费额度'}</small></div><div><span>2</span><strong>{actionLabel}</strong><small>点击下方按钮提交</small></div><TurnstileWidget siteKey={publicConfig.turnstileSiteKey} resetKey={turnstileResetKey} onToken={handleTurnstileToken} onError={handleTurnstileError} /></div>}
+          {loading ? <button className="analyze-button stop" onClick={() => { cancelAnalysis(); setNotice('请求已取消') }}><CircleStop size={20} />取消请求</button> : <button className="analyze-button" onClick={analyze}>{actionLabel}<span><ArrowRight size={18} /></span></button>}
+          <p className="cost-note"><LockKeyhole size={13} />{publicMode ? `每分钟 ${publicConfig?.minuteLimit ?? 10} 次 · 每天 ${publicConfig?.dailyLimit ?? 50} 次` : '文本越长、分析越详细，通常用量越高'}</p>
         </aside>
       </section>
 
-      {loading && <section className="loading-state result-skeleton" aria-live="polite"><div className="loading-state-head"><div className="analysis-loader"><LoaderCircle className="spin" size={28} /></div><div className="loading-copy"><h3>{taskMode === 'correct' ? '正在检查语法与表达自然度…' : taskMode === 'compare' ? '正在比较两种表达的差异…' : '正在辨认结构与语义关系…'}</h3><p>{publicMode ? '请求经 Cloudflare 安全代理发往 DeepSeek' : `请求直接发往 ${provider.baseUrl.replace(/^https?:\/\//, '').split('/')[0]}`}</p></div><time className="elapsed-time" aria-label={`已等待 ${elapsedSeconds} 秒`}>{elapsedSeconds}s</time></div><div className="skeleton-copy"><i /><i /><i /></div></section>}
+      {loading && <section className="loading-state result-skeleton" aria-live="polite"><div className="loading-state-head"><div className="analysis-loader"><LoaderCircle className="spin" size={28} /></div><div className="loading-copy"><h3>{taskMode === 'correct' ? '正在检查…' : taskMode === 'compare' ? '正在对比…' : '正在分析…'}</h3><p>{publicMode ? '请求经 Cloudflare 转发至 DeepSeek' : `请求直接发往 ${provider.baseUrl.replace(/^https?:\/\//, '').split('/')[0]}`}</p></div><time className="elapsed-time" aria-label={`已等待 ${elapsedSeconds} 秒`}>{elapsedSeconds}s</time></div><div className="skeleton-copy"><i /><i /><i /></div></section>}
 
-      {taskMode === 'analyze' && result && <section className="source-panel"><div className="source-panel-label"><span>原文</span>{activeSegment && <small>正在定位：{activeSegment.text}</small>}</div><SourceHighlight text={text} active={activeSegment} direction={direction} /></section>}
+      {taskMode === 'analyze' && result && <section className="source-panel"><div className="source-panel-label"><span>原文</span>{activeSegment && <small>正在定位：{activeSegment.text}</small>}</div><SourceHighlight text={text.trim()} active={activeSegment} direction={direction} /></section>}
       {result && isCorrectionResult(result) && <CorrectionResultView result={result} usage={lastUsage} />}
       {result && isComparisonResult(result) && <ComparisonResultView result={result} usage={lastUsage} />}
       {result && !isCorrectionResult(result) && !isComparisonResult(result) && <ResultView result={result} enabled={resultModules ?? analysis.modules} usage={lastUsage} onSegmentHover={setActiveSegment} />}
@@ -290,12 +385,11 @@ function App() {
     </main>
 
     <footer>
-      <span className="footer-love">Built with <Heart size={13} fill="currentColor" aria-hidden="true" /> for curious language learners.</span>
-      <nav className="footer-links" aria-label="Footer links"><button onClick={() => setPrivacyDetailsOpen(true)}>Privacy &amp; Security</button><a href="https://github.com/AceYKN/lingualens" target="_blank" rel="noreferrer"><ExternalLink size={13} />GitHub</a></nav>
-      <span>LinguaLens · Open source</span>
+      <nav className="footer-links" aria-label="页脚链接"><button onClick={() => setPrivacyDetailsOpen(true)}>隐私与安全</button><a href="https://github.com/AceYKN/lingualens" target="_blank" rel="noreferrer"><ExternalLink size={13} />GitHub</a></nav>
+      <span>LinguaLens</span>
     </footer>
     {notice && <div className="toast" role="status"><Check size={17} />{notice}</div>}
-    <ProviderDrawer open={providerOpen} mode={connectionMode} publicConfig={publicConfig} publicQuota={publicQuota} config={provider} apiKey={apiKey} testing={testing} testResult={testResult} onClose={() => setProviderOpen(false)} onModeChange={changeConnectionMode} onConfigChange={updateProvider} onApiKeyChange={setApiKey} onTest={testConnection} onClearKey={() => { setApiKey(''); saveApiKey(''); setTestResult(null); setNotice('API Key 已清除') }} onClearAll={clearEverything} />
+    <ProviderDrawer open={providerOpen} mode={connectionMode} publicConfig={publicConfig} publicQuota={publicQuota} config={provider} apiKey={apiKey} testing={testing} testResult={testResult} onClose={() => setProviderOpen(false)} onModeChange={changeConnectionMode} onConfigChange={updateProvider} onApiKeyChange={updateApiKey} onTest={testConnection} onClearKey={() => { updateApiKey(''); clearSavedApiKey(); setNotice('API Key 已清除') }} onClearAll={clearEverything} />
     <AdvancedSettings open={advancedOpen} publicMode={publicMode} config={analysis} onClose={() => setAdvancedOpen(false)} onApply={(next) => { updateAnalysis(next); setAdvancedOpen(false); setNotice('高级分析设置已应用') }} />
     <PrivacyDrawer open={privacyDetailsOpen} mode={connectionMode} onClose={() => setPrivacyDetailsOpen(false)} />
   </div>

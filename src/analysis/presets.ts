@@ -13,15 +13,15 @@ const enabled = (...ids: string[]) => Object.fromEntries(ANALYSIS_MODULES.map((i
 
 export const PRESETS: Record<Exclude<PresetId, 'custom'>, AnalysisPreset> = {
   quick: {
-    label: '快速理解', description: '看懂意思、关键句型和词语', detail: 'concise',
+    label: '快速理解', description: '翻译、语法、语序和词义', detail: 'concise',
     modules: enabled('translations', 'grammar', 'structure', 'vocabulary'),
   },
   standard: {
-    label: '学习拆解', description: '逐层理解成分、句型、词汇与语用', detail: 'standard',
+    label: '句子拆解', description: '增加句子成分、语气和使用场景', detail: 'standard',
     modules: enabled('translations', 'segments', 'grammar', 'vocabulary', 'structure', 'usage'),
   },
   deep: {
-    label: '全面研究', description: '加入读音、歧义、例句与充分解释', detail: 'detailed',
+    label: '详细分析', description: '另含读音、歧义和例句', detail: 'detailed',
     modules: enabled(...ANALYSIS_MODULE_IDS),
   },
 }

@@ -1,6 +1,6 @@
 import {
   AudioLines, BookOpenText, Braces, Check, Copy, Download, FileJson, FileText,
-  GitBranch, Info, Languages, Lightbulb, MessageCircleMore, Sparkles, TextSearch, TriangleAlert,
+  GitBranch, Info, Languages, Lightbulb, MessageCircleMore, TextSearch, TriangleAlert,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -12,19 +12,19 @@ interface Props { result: AnalysisResult; enabled: Record<string, boolean>; usag
 type RecordItem = Record<string, unknown>
 
 const moduleMeta: Record<string, { label: string; hint: string; icon: LucideIcon }> = {
-  translations: { label: '意思与翻译', hint: '从原文结构到自然表达', icon: Languages },
-  segments: { label: '成分拆解', hint: '看清句子如何组成', icon: Braces },
+  translations: { label: '意思与翻译', hint: '直译、意译和翻译说明', icon: Languages },
+  segments: { label: '成分拆解', hint: '各部分在句中的作用', icon: Braces },
   grammar: { label: '语法与句型', hint: '形式、功能与判断依据', icon: BookOpenText },
   vocabulary: { label: '词语与搭配', hint: '语境义、词形和搭配', icon: TextSearch },
   structure: { label: '语序结构', hint: '语序、修饰范围与省略', icon: GitBranch },
   pronunciation: { label: '读音提示', hint: '读音与标注体系', icon: AudioLines },
   usage: { label: '语气与场景', hint: '语域、礼貌和适用场合', icon: MessageCircleMore },
   ambiguities: { label: '歧义与上下文', hint: '其他解释和判断条件', icon: TriangleAlert },
-  examples: { label: '迁移例句', hint: '把目标结构用到新句子', icon: Lightbulb },
+  examples: { label: '相似例句', hint: '使用相同句型的例句', icon: Lightbulb },
 }
 
 const keyLabels: Record<string, string> = {
-  literal: '保留结构的直译', natural: '自然表达', process: '转换思路', overview: '结构总览', wordOrder: '语序说明',
+  literal: '直译', natural: '自然表达', process: '翻译说明', overview: '结构总览', wordOrder: '语序说明',
   omissions: '省略成分', register: '语域', tone: '语气', contexts: '使用场景', notes: '补充说明',
   interpretation: '可能解释', reason: '判断依据', reading: '读音', system: '标注体系', text: '词语', lemma: '原形',
   partOfSpeech: '词性', meaning: '当前含义', form: '形式', function: '功能', explanation: '说明', example: '例句',
@@ -122,7 +122,7 @@ export function ResultView({ result, enabled, usage, onSegmentHover }: Props) {
 
   return <section className="results" aria-live="polite">
     <div className="result-summary">
-      <div className="result-summary-copy"><div className="summary-top"><span className="language-pill">{result.metadata.detectedLanguage || '未知语言'}</span>{result.summary.difficulty && <span className="difficulty">{result.summary.difficulty}</span>}{usage && <span className="usage-pill">{usage.totalTokens.toLocaleString()} tokens</span>}<Confidence value={result.metadata.confidence} /></div><span className="eyebrow light"><Sparkles size={14} />分析结论</span><h2>{result.summary.meaning || result.translations?.natural || '分析完成'}</h2>
+      <div className="result-summary-copy"><div className="summary-top"><span className="language-pill">{result.metadata.detectedLanguage || '未知语言'}</span>{result.summary.difficulty && <span className="difficulty">{result.summary.difficulty}</span>}{usage && <span className="usage-pill">{usage.totalTokens.toLocaleString()} tokens</span>}<Confidence value={result.metadata.confidence} /></div><span className="eyebrow light">句意</span><h2>{result.summary.meaning || result.translations?.natural || '分析完成'}</h2>
         {result.translations?.natural && result.translations.natural.trim() !== result.summary.meaning.trim() && <div className="summary-translation"><span>自然表达</span><p>{result.translations.natural}</p></div>}
         {result.summary.keyGrammar?.length ? <div className="tag-list">{result.summary.keyGrammar.map((item) => <span key={item}>{item}</span>)}</div> : null}
       </div>
@@ -142,6 +142,6 @@ export function ResultView({ result, enabled, usage, onSegmentHover }: Props) {
         <div className="module-content" key={active}>{renderModule(active, result, onSegmentHover)}</div>
       </div>
     </div>}
-    <div className="accuracy-note"><Info size={16} /><span>AI 生成的语法、翻译与发音信息可能存在错误。低置信度内容需要结合上下文核实。</span></div>
+    <div className="accuracy-note"><Info size={16} /><span>AI 分析可能有误。有多种解释时，请结合上下文判断。</span></div>
   </section>
 }

@@ -3,6 +3,7 @@ import type { ProviderConfig } from '../types/config'
 import { parseAnalysisResult, parseComparisonResult, parseCorrectionResult } from '../analysis/schemas'
 import { buildSourceMessage } from '../analysis/prompt-builder'
 import { ProviderError, friendlyError } from './errors'
+import { providerEndpoint } from './endpoint'
 
 interface ChatCompletionData {
   choices?: Array<{
@@ -47,13 +48,9 @@ function collectUsage(responses: ChatCompletionData[]) {
   }), { promptTokens: 0, completionTokens: 0, totalTokens: 0 })
 }
 
-function endpoint(config: ProviderConfig) {
-  const base = config.baseUrl.replace(/\/$/, '')
-  const path = config.path.startsWith('/') ? config.path : `/${config.path}`
-  return `${base}${path}`
-}
-
 async function send(config: ProviderConfig, apiKey: string, messages: Array<{ role: string; content: string }>, signal?: AbortSignal) {
+  if (signal?.aborted) throw new ProviderError('请求已取消。', 'aborted')
+  const url = providerEndpoint(config)
   const timeout = new AbortController()
   let timedOut = false
   const timer = globalThis.setTimeout(() => {
@@ -64,23 +61,21 @@ async function send(config: ProviderConfig, apiKey: string, messages: Array<{ ro
   signal?.addEventListener('abort', onAbort)
   try {
     const body: Record<string, unknown> = { model: config.model, messages, temperature: config.temperature, max_tokens: config.maxTokens, top_p: config.topP, response_format: { type: 'json_object' } }
-    if (config.baseUrl.includes('api.deepseek.com')) body.thinking = { type: 'disabled' }
-    const response = await fetch(endpoint(config), {
-      method: 'POST', signal: timeout.signal,
+    if (url.origin === 'https://api.deepseek.com') body.thinking = { type: 'disabled' }
+    const response = await fetch(url.href, {
+      method: 'POST', signal: timeout.signal, redirect: 'error',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
     })
     if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      const details = body.slice(0, 300).replaceAll(apiKey, '[REDACTED]')
       const map: Record<number, [string, string]> = {
         401: ['API Key 无效或无权访问该服务。', 'invalid_key'], 403: ['请求被服务商拒绝，请检查权限或浏览器访问策略。', 'forbidden'],
         404: ['API 地址、请求路径或模型不存在。', 'not_found'], 429: ['请求过于频繁、额度不足或余额不足。', 'rate_limit'],
       }
-      const [message, code] = map[response.status] ?? [`API 返回错误 (${response.status})${details ? `：${details}` : ''}`, 'api_error']
+      const [message, code] = map[response.status] ?? [`API 返回错误 (${response.status})`, 'api_error']
       throw new ProviderError(message, code, response.status)
     }
-    return response.json() as Promise<ChatCompletionData>
+    return await response.json() as ChatCompletionData
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
       if (timedOut) throw new ProviderError(`请求超过 ${Math.round(config.timeoutMs / 1000)} 秒未完成。请稍后重试或调高超时时间。`, 'timeout')

@@ -15,11 +15,11 @@ export function PrivacyDrawer({ open, mode, onClose }: Props) {
   return <div className="drawer-layer" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <aside ref={dialogRef} className="drawer privacy-drawer" role="dialog" aria-modal="true" aria-labelledby="privacy-title" tabIndex={-1}>
       <div className="drawer-header">
-        <div><span className="eyebrow">PRIVACY &amp; SECURITY</span><h2 id="privacy-title">隐私与安全说明</h2></div>
+        <h2 id="privacy-title">隐私与安全</h2>
         <button className="icon-button" data-dialog-initial-focus onClick={onClose} aria-label="关闭隐私与安全说明"><X size={20} /></button>
       </div>
 
-      <div className="privacy-hero"><ShieldCheck size={24} /><div><strong>{publicMode ? '公共免费模式' : '自备 Key 模式'}</strong><p>{publicMode ? '句子经受保护的 Cloudflare Function 转发，站点不保存正文或分析历史。' : '浏览器直接连接你配置的模型服务，项目方不接收文本或 API Key。'}</p></div></div>
+      <div className="privacy-hero"><ShieldCheck size={24} /><div><strong>{publicMode ? '公共免费模式' : '自备 Key 模式'}</strong><p>{publicMode ? '句子经 Cloudflare Function 转发，站点不保存正文或分析历史。' : '浏览器直接连接你配置的模型服务，项目方不接收文本或 API Key。'}</p></div></div>
 
       <div className="privacy-detail-list">
         <section><span><Cloud size={18} /></span><div><h3>数据流向</h3><p>{publicMode ? '浏览器 → Cloudflare Pages Function → DeepSeek。Cloudflare 与 DeepSeek 会按照各自的服务和隐私政策处理请求。' : '浏览器 → 你选择的 OpenAI 兼容接口。连接地址、模型和请求参数均由你控制。'}</p></div></section>
@@ -28,7 +28,7 @@ export function PrivacyDrawer({ open, mode, onClose }: Props) {
       </div>
 
       <div className="privacy-warning"><LockKeyhole size={17} /><p>无论使用哪种模式，都不要输入密码、支付信息、证件号码、医疗记录或其他敏感个人信息。AI 分析仅供学习参考。</p></div>
-      <button className="primary-button full" onClick={onClose}>我已了解</button>
+      <button className="primary-button full" onClick={onClose}>关闭</button>
     </aside>
   </div>
 }
